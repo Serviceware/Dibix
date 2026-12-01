@@ -15,6 +15,7 @@
     <Compile Include="..\..\shared\Hosting\LoggingBuilderExtensions.cs" Link="Hosting\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Hosting\ExtensionRegistrationUtility.cs" Link="Hosting\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Hosting\Data\*" Link="Data\%(Filename)%(Extension)" />
+    <Compile Include="..\..\shared\Hosting\Diagnostics\*" Link="Diagnostics\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Http\SecuritySchemeNames.cs" Link="Model\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Packaging\ArtifactPackageMetadata.cs" Link="Registration\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Packaging\HttpActionDefinitionMetadata.cs" Link="Registration\%(Filename)%(Extension)" />
@@ -25,6 +26,13 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.IdentityModel.LoggingExtensions" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Process" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.SqlClient" />
     <PackageReference Include="System.IO.Packaging" />
   </ItemGroup>
 

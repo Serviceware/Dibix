@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Linq;
 using System.Threading.Tasks;
 using Dibix.Hosting.Abstractions.Data;
+using Dibix.Hosting.Abstractions.Diagnostics;
 using Dibix.Http.Server;
 using Dibix.Http.Server.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
@@ -26,6 +27,8 @@ using ModelContextProtocol.AspNetCore.Authentication;
 using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 namespace Dibix.Http.Host
 {
@@ -67,6 +70,7 @@ namespace Dibix.Http.Host
 
             services.AddLogging(ConfigureLogging);
             services.AddHttpLoggingWithSensitiveRequestHeaders(configuration);
+            builder.AddOpenTelemetry(defaultServiceName: "Dibix.Http.Host", x => x.AddAspNetCoreInstrumentation(), x => x.AddAspNetCoreInstrumentation());
 
             services.AddSingleton<IDatabaseConnectionFactory, DefaultDatabaseConnectionFactory>()
                     .AddScoped<DbConnection>(x => x.GetRequiredService<IDatabaseConnectionFactory>().Create())

@@ -1,4 +1,5 @@
-﻿using Dibix.Worker.Abstractions;
+﻿using System.Diagnostics;
+using Dibix.Worker.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Dibix.Worker.Host
@@ -17,10 +18,12 @@ namespace Dibix.Worker.Host
 
         public WorkerScope Create(string initiatorFullName)
         {
+            Activity? activity = WorkerScopeDiagnostics.StartActivity(initiatorFullName);
+
             IServiceScope scope = _scopeFactory.CreateScope();
             ServiceProviderWorkerDependencyContext dependencyContext = scope.ServiceProvider.GetRequiredService<ServiceProviderWorkerDependencyContext>();
             dependencyContext.InitiatorFullName = initiatorFullName;
-            return new WorkerScope(dependencyContext, scope.Dispose, initiatorFullName);
+            return new WorkerScope(dependencyContext, scope.Dispose, initiatorFullName, activity);
         }
     }
 }

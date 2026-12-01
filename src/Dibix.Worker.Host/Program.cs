@@ -1,6 +1,7 @@
 ﻿using System.Data.Common;
 using System.Threading.Tasks;
 using Dibix.Hosting.Abstractions.Data;
+using Dibix.Hosting.Abstractions.Diagnostics;
 using Dibix.Worker.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,7 @@ namespace Dibix.Worker.Host
             });
 
             services.AddLogging(ConfigureLogging);
+            builder.AddOpenTelemetry(defaultServiceName: "Dibix.Worker.Host", x => x.AddSource(WorkerScopeDiagnostics.ActivitySourceName), _ => { });
 
             services.AddSingleton<IDatabaseConnectionFactory, DefaultDatabaseConnectionFactory>()
                     .AddScoped<DbConnection>(x => x.GetRequiredService<IDatabaseConnectionFactory>().Create())

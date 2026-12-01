@@ -1,5 +1,7 @@
 ﻿using System.Data.Common;
+using System.Diagnostics;
 using Dibix.Dapper;
+using Dibix.Hosting.Abstractions.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Dibix.Hosting.Abstractions.Data
@@ -24,10 +26,12 @@ namespace Dibix.Hosting.Abstractions.Data
         private sealed class LoggingDapperDatabaseAccessor : DapperDatabaseAccessor
         {
             private readonly ILogger _logger;
+            private readonly Activity? _activity;
 
             public LoggingDapperDatabaseAccessor(DbConnection connection, DatabaseAccessorOptions options, ILogger logger) : base(connection, options)
             {
                 _logger = logger;
+                _activity = DatabaseAccessorDiagnostics.StartActivity();
             }
 
             protected override void OnInfoMessage(string message) => _logger.LogDebug($"[SQL] {message}");
@@ -36,6 +40,14 @@ namespace Dibix.Hosting.Abstractions.Data
             {
                 // Disposal of the connection is responsibility of the consumer.
                 // This is currently done by registering this as a scoped instance, that will be disposed after each request.
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                base.Dispose(disposing);
+
+                if (disposing)
+                    _activity?.Dispose();
             }
         }
     }

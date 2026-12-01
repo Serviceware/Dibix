@@ -2,11 +2,13 @@
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
 using Dibix.Hosting.Abstractions.Data;
+using Dibix.Hosting.Abstractions.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace Dibix.Worker.Host
@@ -32,10 +34,12 @@ namespace Dibix.Worker.Host
     internal sealed class ServiceBrokerDatabaseAccessor : DatabaseAccessor
     {
         private readonly ILogger _logger;
+        private readonly Activity? _activity;
 
         public ServiceBrokerDatabaseAccessor(DbConnection connection, DatabaseAccessorOptions options, ILogger logger) : base(connection, options)
         {
             _logger = logger;
+            _activity = DatabaseAccessorDiagnostics.StartActivity();
         }
 
         protected override int Execute(string commandText, CommandType commandType, ParametersVisitor parameters) => throw new NotSupportedException();
@@ -86,6 +90,14 @@ namespace Dibix.Worker.Host
         {
             // Disposal of the connection is responsibility of the consumer.
             // This is currently done by registering this as a scoped instance, that will be disposed after each request.
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+
+            if (disposing)
+                _activity?.Dispose();
         }
 
         private IDisposable EnterCancellationScope(CancellationToken cancellationToken, IDbCommand command)
