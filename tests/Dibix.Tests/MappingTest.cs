@@ -198,6 +198,115 @@ namespace Dibix.Tests
             Assert.IsLessThan(10 * records.Length, GridRowKeyReads.Count);
         }
 
+        [TestMethod]
+        public void MultiMapper_ManyChildrenInOneCollection_LooksUpEachCollectedEntityByItsKey()
+        {
+            const int keyCount = 1000;
+            const int valuesPerKey = 3;
+            object[][] records = Enumerable.Range(1, keyCount)
+                                           .SelectMany(keyId => Enumerable.Range(1, valuesPerKey)
+                                                                          .Select(valueIndex => new object[]
+                                                                          {
+                                                                              new TranslationCategory { Id = 1 }
+                                                                            , new TranslationKey { Id = keyId }
+                                                                            , new TranslationValue { Text = $"{keyId}/{valueIndex}" }
+                                                                          }))
+                                           .ToArray();
+
+            Mock<DbConnection> connection = new Mock<DbConnection>(MockBehavior.Strict);
+            Mock<DatabaseAccessor> accessor = new Mock<DatabaseAccessor>(connection.Object, null);
+            Mock<ParametersVisitor> parametersVisitor = new Mock<ParametersVisitor>(MockBehavior.Strict);
+
+            connection.Protected().Setup(nameof(IDisposable.Dispose), exactParameterMatch: true, false);
+            accessor.Protected()
+                    .Setup<IEnumerable<TranslationCategory>>("QueryMany", new[] { typeof(TranslationCategory) }, exactParameterMatch: true, "commandText", CommandType.Text, ItExpr.Is<ParametersVisitor>(x => x == parametersVisitor.Object), new[] { typeof(TranslationCategory), typeof(TranslationKey), typeof(TranslationValue) }, ItExpr.IsAny<Func<object[], TranslationCategory>>(), "x,x")
+                    .Returns<string, CommandType, ParametersVisitor, Type[], Func<object[], TranslationCategory>, string>((_, _, _, _, map, _) => records.Select(map));
+            parametersVisitor.Setup(x => x.VisitInputParameters(It.IsAny<InputParameterVisitor>()));
+
+            TranslationKeyReads.Reset();
+            IList<TranslationCategory> categories = accessor.Object.QueryMany<TranslationCategory>("commandText", CommandType.Text, parametersVisitor.Object, new[] { typeof(TranslationCategory), typeof(TranslationKey), typeof(TranslationValue) }, "x,x").ToArray();
+
+            Assert.HasCount(1, categories);
+            Assert.HasCount(keyCount, categories[0].Keys);
+            Assert.IsTrue(categories[0].Keys.Select((x, i) => x.Id == i + 1 && x.Values.Count == valuesPerKey).All(x => x));
+            Assert.AreEqual("1000/3", categories[0].Keys[keyCount - 1].Values[valuesPerKey - 1].Text);
+
+            // A collected entity is found through its key's hash: the key is read a constant number of times per record, not once per entity collected so far.
+            Assert.IsLessThan(10 * records.Length, TranslationKeyReads.Count);
+        }
+
+        [TestMethod]
+        public void MultiMapper_UninitializedCollection_ThrowsDescriptiveException()
+        {
+            object[][] records =
+            {
+                new object[] { new UninitializedCollectionOwner { Id = 1 }, new TranslationValue { Text = "Value" } }
+            };
+
+            Mock<DbConnection> connection = new Mock<DbConnection>(MockBehavior.Strict);
+            Mock<DatabaseAccessor> accessor = new Mock<DatabaseAccessor>(connection.Object, null);
+            Mock<ParametersVisitor> parametersVisitor = new Mock<ParametersVisitor>(MockBehavior.Strict);
+
+            connection.Protected().Setup(nameof(IDisposable.Dispose), exactParameterMatch: true, false);
+            accessor.Protected()
+                    .Setup<IEnumerable<UninitializedCollectionOwner>>("QueryMany", new[] { typeof(UninitializedCollectionOwner) }, exactParameterMatch: true, "commandText", CommandType.Text, ItExpr.Is<ParametersVisitor>(x => x == parametersVisitor.Object), new[] { typeof(UninitializedCollectionOwner), typeof(TranslationValue) }, ItExpr.IsAny<Func<object[], UninitializedCollectionOwner>>(), "x")
+                    .Returns<string, CommandType, ParametersVisitor, Type[], Func<object[], UninitializedCollectionOwner>, string>((_, _, _, _, map, _) => records.Select(map));
+            parametersVisitor.Setup(x => x.VisitInputParameters(It.IsAny<InputParameterVisitor>()));
+
+            InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => accessor.Object.QueryMany<UninitializedCollectionOwner>("commandText", CommandType.Text, parametersVisitor.Object, new[] { typeof(UninitializedCollectionOwner), typeof(TranslationValue) }, "x").ToArray());
+            Assert.AreEqual($"Collection property '{nameof(UninitializedCollectionOwner.Values)}' of type '{typeof(UninitializedCollectionOwner)}' is not initialized", exception.Message);
+        }
+
+        private sealed class UninitializedCollectionOwner
+        {
+            [Key]
+            public int Id { get; set; }
+
+            public IList<TranslationValue> Values { get; }
+        }
+
+        private static class TranslationKeyReads
+        {
+            private static int count;
+
+            public static int Count => count;
+
+            public static void Reset() => count = 0;
+
+            public static void Increment() => System.Threading.Interlocked.Increment(ref count);
+        }
+
+        private sealed class TranslationCategory
+        {
+            [Key]
+            public int Id { get; set; }
+
+            public IList<TranslationKey> Keys { get; } = new Collection<TranslationKey>();
+        }
+
+        private sealed class TranslationKey
+        {
+            private int id;
+
+            [Key]
+            public int Id
+            {
+                get
+                {
+                    TranslationKeyReads.Increment();
+                    return this.id;
+                }
+                set => this.id = value;
+            }
+
+            public IList<TranslationValue> Values { get; } = new Collection<TranslationValue>();
+        }
+
+        private sealed class TranslationValue
+        {
+            public string Text { get; set; }
+        }
+
         private static class GridRowKeyReads
         {
             private static int count;

@@ -48,6 +48,10 @@ namespace Dibix
 
         private static int GetHashCode(T obj)
         {
+            // Must agree with Equal, which compares binary values by content
+            if (obj is byte[] binary)
+                return binary.Aggregate(17, (hashCode, value) => unchecked((hashCode * 31) + value));
+
             EntityDescriptor entityDescriptor = EntityDescriptorCache.GetDescriptor(obj.GetType());
             if (!entityDescriptor.Keys.Any())
                 return obj.GetHashCode();

@@ -2,6 +2,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace Dibix
 {
@@ -9,6 +10,7 @@ namespace Dibix
     {
         #region Fields
         private readonly HashCollection<CachedEntity> _entityCache = new HashCollection<CachedEntity>();
+        private readonly Dictionary<object, HashSet<object>> _collectionMembers = new Dictionary<object, HashSet<object>>(ReferenceComparer.Instance);
         #endregion
 
         #region Public Methods
@@ -66,11 +68,16 @@ namespace Dibix
             return existingCachedEntity.Item;
         }
 
-        private static bool ShouldCollectValue(EntityProperty property, object instance, object newValue)
+        private bool ShouldCollectValue(EntityProperty property, object instance, object newValue)
         {
             object currentValue = property.GetValue(instance);
             if (property.IsCollection)
-                return !Contains(currentValue, newValue);
+            {
+                if (currentValue is not IEnumerable collection)
+                    throw new InvalidOperationException($"Collection property '{property.Name}' of type '{instance.GetType()}' is not initialized");
+
+                return CollectMember(collection, newValue);
+            }
 
             EntityDescriptor descriptor = EntityDescriptorCache.GetDescriptor(property.EntityType);
             if (descriptor.IsPrimitive)
@@ -79,7 +86,17 @@ namespace Dibix
             return currentValue == null;
         }
 
-        private static bool Contains(object collection, object item) => ((IEnumerable)collection).Cast<object>().Contains(item, EntityEqualityComparer<object>.Instance);
+        // Tracks the members of each collection in a hash set, so a row is checked against the collection by its key's hash instead of by scanning the list.
+        // Returns true if the item is not yet part of the collection; the caller then adds it.
+        private bool CollectMember(IEnumerable collection, object item)
+        {
+            if (!_collectionMembers.TryGetValue(collection, out HashSet<object> members))
+            {
+                members = new HashSet<object>(collection.Cast<object>(), EntityEqualityComparer<object>.Instance);
+                _collectionMembers.Add(collection, members);
+            }
+            return members.Add(item);
+        }
 
         private static TReturn ProjectResult<TReturn>(IEnumerable<object> args) where TReturn : new()
         {
@@ -114,6 +131,16 @@ namespace Dibix
             }
 
             private bool Equals(CachedEntity other) => Index == other.Index && EntityEqualityComparer<object>.Instance.Equals(Item, other.Item);
+        }
+
+        // ReferenceEqualityComparer is not available on net48
+        private sealed class ReferenceComparer : IEqualityComparer<object>
+        {
+            public static ReferenceComparer Instance { get; } = new ReferenceComparer();
+
+            bool IEqualityComparer<object>.Equals(object x, object y) => ReferenceEquals(x, y);
+
+            int IEqualityComparer<object>.GetHashCode(object obj) => RuntimeHelpers.GetHashCode(obj);
         }
         #endregion
     }
