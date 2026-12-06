@@ -23,7 +23,7 @@ namespace Dibix.Http.Host
         {
             if (action.FileResponse != null)
             {
-                await WriteFileResponse(result, action.FileResponse, cancellationToken).ConfigureAwait(false);
+                await WriteFileResponse(result, action, action.FileResponse, cancellationToken).ConfigureAwait(false);
             }
             else
             {
@@ -47,10 +47,10 @@ namespace Dibix.Http.Host
             ResponseHeaders responseHeaders = _response.GetTypedHeaders();
             responseHeaders.ETag = new EntityTagHeaderValue(entityTag);
             responseHeaders.CacheControl = new CacheControlHeaderValue { NoCache = true };
-            _response.Headers.Append(HeaderNames.Vary, ETagVary);
+            _response.Headers.Append(HeaderNames.Vary, AuthorizationVary);
         }
 
-        private async Task WriteFileResponse(object? result, HttpFileResponseDefinition fileResponse, CancellationToken cancellationToken)
+        private async Task WriteFileResponse(object? result, HttpActionDefinition action, HttpFileResponseDefinition fileResponse, CancellationToken cancellationToken)
         {
             void AppendFileName(ResponseHeaders responseHeaders, string fileName)
             {
@@ -67,12 +67,17 @@ namespace Dibix.Http.Host
 
             if (fileResponse.Cache)
             {
+                bool isPublic = IsPublicCacheable(action);
                 responseHeaders.CacheControl = new CacheControlHeaderValue
                 {
-                    Public = true,
-                    MaxAge = TimeSpan.FromDays(365d), // 1 year
+                    Public = isPublic,
+                    Private = !isPublic,
+                    MaxAge = FileCacheMaxAge,
                     Extensions = { new NameValueHeaderValue("immutable") }
                 };
+
+                if (!isPublic)
+                    _response.Headers.Append(HeaderNames.Vary, AuthorizationVary);
             }
 
             switch (result)

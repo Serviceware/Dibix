@@ -241,7 +241,7 @@ namespace Dibix.Generators.Tests
                                                                        internal static partial void EndpointTests1_Endpoint1_Endpoint(IDatabaseAccessorFactory databaseAccessorFactory) { }
                                                                        
                                                                        [TestMethod]
-                                                                       [Endpoint(ActionName = "Endpoint2", Anonymous = true)]
+                                                                       [Endpoint(ActionName = "Endpoint2", Anonymous = true, CachedFileResponse = true)]
                                                                        public void EndpointTests1_Endpoint2()
                                                                        {
                                                                        }

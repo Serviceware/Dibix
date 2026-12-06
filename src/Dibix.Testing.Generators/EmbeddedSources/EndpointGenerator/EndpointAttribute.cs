@@ -9,6 +9,7 @@ namespace Dibix.Testing
         public bool Anonymous { get; set; }
         public bool Compress { get; set; }
         public bool ReturnsResult { get; set; }
+        public bool CachedFileResponse { get; set; }
 #pragma warning disable CS8618
         public string ActionName { get; set; }
 #pragma warning restore CS8618

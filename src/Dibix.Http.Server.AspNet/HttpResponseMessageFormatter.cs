@@ -15,7 +15,7 @@ namespace Dibix.Http.Server.AspNet
         {
             if (action.FileResponse != null)
             {
-                return CreateFileResponse(result, request, action.FileResponse);
+                return CreateFileResponse(result, request, action, action.FileResponse);
             }
 
             string entityTag = GetEntityTag(result);
@@ -34,10 +34,10 @@ namespace Dibix.Http.Server.AspNet
         {
             response.Headers.ETag = new EntityTagHeaderValue(entityTag);
             response.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
-            response.Headers.Vary.Add(ETagVary);
+            response.Headers.Vary.Add(AuthorizationVary);
         }
 
-        private static object CreateFileResponse(object result, HttpRequestMessageDescriptor request, HttpFileResponseDefinition fileResponse)
+        private static object CreateFileResponse(object result, HttpRequestMessageDescriptor request, HttpActionDefinition action, HttpFileResponseDefinition fileResponse)
         {
             if (result == null)
             {
@@ -82,9 +82,17 @@ namespace Dibix.Http.Server.AspNet
 
             if (fileResponse.Cache)
             {
-                DateTime now = DateTime.Now;
-                TimeSpan year = now.AddYears(1) - now;
-                response.Headers.CacheControl = new CacheControlHeaderValue { MaxAge = year };
+                bool isPublic = IsPublicCacheable(action);
+                response.Headers.CacheControl = new CacheControlHeaderValue
+                {
+                    Public = isPublic,
+                    Private = !isPublic,
+                    MaxAge = FileCacheMaxAge,
+                    Extensions = { new NameValueHeaderValue("immutable") }
+                };
+
+                if (!isPublic)
+                    response.Headers.Vary.Add(AuthorizationVary);
             }
 
             return response;

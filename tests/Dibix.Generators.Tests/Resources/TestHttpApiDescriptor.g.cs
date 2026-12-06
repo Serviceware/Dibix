@@ -36,6 +36,7 @@ namespace Dibix.Generators.Tests
                     y.RegisterDelegate((global::Microsoft.AspNetCore.Http.HttpContext httpContext, global::Dibix.Http.Server.AspNetCore.IHttpActionDelegator actionDelegator, global::System.Threading.CancellationToken cancellationToken) => actionDelegator.Delegate(httpContext, new global::System.Collections.Generic.Dictionary<string, object>(), cancellationToken));
                     y.ChildRoute = "Endpoint2";
                     y.SecuritySchemes.Add("Anonymous");
+                    y.FileResponse = new global::Dibix.Http.HttpFileResponseDefinition(cache: true, dispositionType: global::Dibix.Http.ContentDispositionType.Inline, indentJson: false);
                 });
                 x.AddAction(global::Dibix.Http.Server.LocalReflectionHttpActionTarget.Create(typeof(global::Dibix.Generators.Tests.Tasks1.EndpointTests1), nameof(global::Dibix.Generators.Tests.Tasks1.EndpointTests1.EndpointTests1_Endpoint3_Endpoint)), y =>
                 {

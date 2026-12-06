@@ -59,6 +59,7 @@ namespace Dibix.Testing.Generators
             bool? anonymous = GetAttributeNamedArgumentValue<bool?>(endpointAttribute, nameof(EndpointAttribute.Anonymous));
             bool? compress = GetAttributeNamedArgumentValue<bool?>(endpointAttribute, nameof(EndpointAttribute.Compress));
             bool? returnsResult = GetAttributeNamedArgumentValue<bool?>(endpointAttribute, nameof(EndpointAttribute.ReturnsResult));
+            bool? cachedFileResponse = GetAttributeNamedArgumentValue<bool?>(endpointAttribute, nameof(EndpointAttribute.CachedFileResponse));
 
             ImmutableArray<EndpointAuthorizationDescriptor>.Builder authorizationBuilder = ImmutableArray.CreateBuilder<EndpointAuthorizationDescriptor>();
             if (withAuthorization.Equals(true))
@@ -71,7 +72,8 @@ namespace Dibix.Testing.Generators
                 Authorization: authorizationBuilder.ToImmutable().AsEquatableArray(),
                 Anonymous: anonymous.Equals(true),
                 Compress: compress.Equals(true),
-                ReturnsResult: returnsResult.Equals(true)
+                ReturnsResult: returnsResult.Equals(true),
+                CachedFileResponse: cachedFileResponse.Equals(true)
             );
 
             return (Class: @class, Endpoint: endpoint);
@@ -224,6 +226,12 @@ namespace Dibix.Testing.Generators
                       .AppendLine("y.Compress = true;");
                 }
 
+                if (endpoint.CachedFileResponse)
+                {
+                    sb.Append(new string(' ', 20))
+                      .AppendLine("y.FileResponse = new global::Dibix.Http.HttpFileResponseDefinition(cache: true, dispositionType: global::Dibix.Http.ContentDispositionType.Inline, indentJson: false);");
+                }
+
                 foreach (EndpointAuthorizationDescriptor authorization in endpoint.Authorization)
                 {
                     sb.Append(new string(' ', 20))
@@ -271,7 +279,7 @@ namespace Dibix.Testing.Generators
 
         private readonly record struct ClassDescriptor(string Namespace, string ClassName);
 
-        private sealed record EndpointDescriptor(string MethodName, string? ActionName, EquatableArray<EndpointAuthorizationDescriptor> Authorization, bool Anonymous, bool Compress, bool ReturnsResult);
+        private sealed record EndpointDescriptor(string MethodName, string? ActionName, EquatableArray<EndpointAuthorizationDescriptor> Authorization, bool Anonymous, bool Compress, bool ReturnsResult, bool CachedFileResponse);
 
         private readonly record struct EndpointAuthorizationDescriptor(string MethodName);
 

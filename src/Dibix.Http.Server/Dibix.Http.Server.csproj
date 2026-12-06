@@ -19,6 +19,7 @@
     <Compile Include="..\..\shared\Http\HttpStatusCodeDetection.cs" Link="Runtime\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Http\ModelContextProtocolType.cs" Link="Runtime\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Http\RouteBuilder.cs" Link="Utilities\%(Filename)%(Extension)" />
+    <Compile Include="..\..\shared\Http\SecuritySchemeNames.cs" Link="Model\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Http\SpecialHttpParameterName.cs" Link="Runtime\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Metadata\IPropertyDescriptor.cs" Link="Model\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Metadata\NestedEnumerablePair.cs" Link="Model\%(Filename)%(Extension)" />
