@@ -1,0 +1,22 @@
+name: Feature request / RFC
+description: Propose a new feature or a change in behavior.
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: Who needs this and what are you trying to achieve? Describe the concrete scenario and what goes wrong or is missing today, not the technical solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How could Dibix support this?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: Workarounds you use today or other solutions you considered.

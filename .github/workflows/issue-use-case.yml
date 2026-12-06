@@ -1,0 +1,43 @@
+name: Issue use case check
+
+# Issue forms are bypassed when an issue is created via the API or `gh issue create --body` (e.g. by AI agents),
+# so ask for the missing use case here instead.
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const label = 'needs-use-case';
+            const issue = context.payload.issue;
+            const hasUseCase = /^#{1,6}\s*use cases?\b/im.test(issue.body ?? '');
+            const hasLabel = issue.labels.some(x => x.name === label);
+            const params = { owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number };
+
+            if (hasUseCase) {
+              if (hasLabel)
+                await github.rest.issues.removeLabel({ ...params, name: label });
+
+              return;
+            }
+
+            if (context.payload.action !== 'opened')
+              return;
+
+            await github.rest.issues.addLabels({ ...params, labels: [label] });
+            await github.rest.issues.createComment({
+              ...params,
+              body: [
+                'Thanks for the issue! It is missing a **Use case** section.',
+                '',
+                'Please edit the issue and add a `## Use case` section that describes who needs this and what you are trying to achieve, i.e. the concrete scenario and what goes wrong or is missing today, rather than the technical solution. This helps us understand the motivation and judge whether the proposed solution is the right one.'
+              ].join('\n')
+            });

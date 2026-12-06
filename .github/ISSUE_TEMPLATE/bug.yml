@@ -1,0 +1,23 @@
+name: Bug report
+description: Report something that does not work as expected.
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: What were you trying to do when you hit this, and how does it affect you?
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What happens, and what did you expect instead? Include error messages and steps to reproduce.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Dibix version
+    validations:
+      required: true
