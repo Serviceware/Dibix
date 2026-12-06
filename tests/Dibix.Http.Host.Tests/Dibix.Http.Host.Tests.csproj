@@ -15,6 +15,7 @@
   <ItemGroup>
     <Compile Include="..\..\shared\Diagnostics\Guard.cs" Link="Diagnostics\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Extensions\ReflectionExtensions.cs" Link="Extensions\%(Filename)%(Extension)" />
+    <Compile Include="..\..\shared\Hosting\Diagnostics\OpenTelemetryOptions.cs" Link="Diagnostics\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Tests\ContainerServices.cs" Link="Environment\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Tests\MsSqlServerContainerInstance.cs" Link="Environment\%(Filename)%(Extension)" />
     <Compile Include="..\..\shared\Tests\DatabaseAccessExceptionFactory.cs" Link="Utilities\%(Filename)%(Extension)" />

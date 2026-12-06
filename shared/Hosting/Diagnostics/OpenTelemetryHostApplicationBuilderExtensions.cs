@@ -3,7 +3,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using OpenTelemetry;
-using OpenTelemetry.Exporter;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
@@ -39,7 +38,7 @@ namespace Dibix.Hosting.Abstractions.Diagnostics
                        configureMetrics(x);
                    })
                    .WithLogging()
-                   .UseOtlpExporter(OtlpExportProtocol.Grpc, new Uri(options.EndpointUrl));
+                   .UseOtlpExporter(options.GetExportProtocol(), new Uri(options.EndpointUrl));
         }
     }
 }
