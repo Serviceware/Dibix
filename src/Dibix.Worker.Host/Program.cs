@@ -33,7 +33,7 @@ namespace Dibix.Worker.Host
             });
 
             services.AddLogging(ConfigureLogging);
-            builder.AddOpenTelemetry(defaultServiceName: "Dibix.Worker.Host", x => x.AddSource(WorkerScopeDiagnostics.ActivitySourceName), _ => { });
+            builder.AddOpenTelemetry(defaultServiceName: "Dibix.Worker.Host", (x, _) => x.AddSource(WorkerScopeDiagnostics.ActivitySourceName), _ => { });
 
             services.AddSingleton<IDatabaseConnectionFactory, DefaultDatabaseConnectionFactory>()
                     .AddScoped<DbConnection>(x => x.GetRequiredService<IDatabaseConnectionFactory>().Create())

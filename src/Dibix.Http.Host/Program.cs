@@ -70,7 +70,7 @@ namespace Dibix.Http.Host
 
             services.AddLogging(ConfigureLogging);
             services.AddHttpLoggingWithSensitiveRequestHeaders(configuration);
-            builder.AddOpenTelemetry(defaultServiceName: "Dibix.Http.Host", x => x.AddAspNetCoreInstrumentation(), x => x.AddAspNetCoreInstrumentation());
+            builder.AddOpenTelemetry(defaultServiceName: "Dibix.Http.Host", (x, options) => x.AddAspNetCoreInstrumentation(y => BaggageSpanAttributeEnricher.Register(y, options.BaggageSpanAttributes)), x => x.AddAspNetCoreInstrumentation());
 
             services.AddSingleton<IDatabaseConnectionFactory, DefaultDatabaseConnectionFactory>()
                     .AddScoped<DbConnection>(x => x.GetRequiredService<IDatabaseConnectionFactory>().Create())

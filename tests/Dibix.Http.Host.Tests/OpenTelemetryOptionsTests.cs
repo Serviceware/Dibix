@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.Generic;
 using Dibix.Hosting.Abstractions.Diagnostics;
+using Microsoft.Extensions.Configuration;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpenTelemetry.Exporter;
 
@@ -36,6 +38,20 @@ namespace Dibix.Http.Host.Tests
 
             InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => options.GetExportProtocol());
             Assert.AreEqual($"Unsupported OTLP export protocol '{protocol}' configured in 'OpenTelemetry:Protocol'. Supported values: grpc, http/protobuf", exception.Message);
+        }
+
+        [TestMethod]
+        public void BaggageSpanAttributes_Configured_IsBound()
+        {
+            IConfiguration configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["OpenTelemetry:BaggageSpanAttributes:0"] = "test.case.name",
+                ["OpenTelemetry:BaggageSpanAttributes:1"] = "tenant"
+            }).Build();
+
+            OpenTelemetryOptions options = configuration.GetSection(OpenTelemetryOptions.ConfigurationSectionName).Get<OpenTelemetryOptions>()!;
+
+            CollectionAssert.AreEqual(new[] { "test.case.name", "tenant" }, (List<string>)options.BaggageSpanAttributes);
         }
     }
 }

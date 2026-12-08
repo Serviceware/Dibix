@@ -12,7 +12,7 @@ namespace Dibix.Hosting.Abstractions.Diagnostics
     internal static class OpenTelemetryHostApplicationBuilderExtensions
     {
         // OpenTelemetry is optional and only registered, if an OTLP endpoint is configured
-        public static void AddOpenTelemetry(this IHostApplicationBuilder builder, string defaultServiceName, Action<TracerProviderBuilder> configureTracing, Action<MeterProviderBuilder> configureMetrics)
+        public static void AddOpenTelemetry(this IHostApplicationBuilder builder, string defaultServiceName, Action<TracerProviderBuilder, OpenTelemetryOptions> configureTracing, Action<MeterProviderBuilder> configureMetrics)
         {
             OpenTelemetryOptions options = builder.Configuration.GetSection(OpenTelemetryOptions.ConfigurationSectionName).Bind<OpenTelemetryOptions>();
             if (String.IsNullOrEmpty(options.EndpointUrl))
@@ -28,7 +28,7 @@ namespace Dibix.Hosting.Abstractions.Diagnostics
                        x.AddSource(DatabaseAccessorDiagnostics.ActivitySourceName)
                         .AddHttpClientInstrumentation()
                         .AddSqlClientInstrumentation();
-                       configureTracing(x);
+                       configureTracing(x, options);
                    })
                    .WithMetrics(x =>
                    {
