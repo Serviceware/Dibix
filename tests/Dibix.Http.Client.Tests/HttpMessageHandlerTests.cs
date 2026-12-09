@@ -149,6 +149,9 @@ namespace Dibix.Http.Client.Tests
         [DataRow(true,  true,  "k=v,test.case.name=My%20test%2C%20%3D%231", DisplayName = $"{nameof(BaggagePropagationHandler)}(With baggage)")]
         public async Task BaggagePropagationHandler(bool useActivity, bool useBaggage, string? expectedHeader)
         {
+            // Detach from the test case activity started by TestBase, which carries baggage of its own
+            Activity.Current = null;
+
             using Activity? activity = useActivity ? new Activity("Test").Start() : null;
             if (useBaggage)
             {

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -25,6 +26,7 @@ namespace Dibix.Testing
         private readonly DateTime _start;
         private TestResultFileManager _testResultFileManager;
         private IDisposable _unhandledExceptionDiagnostics;
+        private Activity _testCaseActivity;
         internal const string AssemblyInitializeTestName = "[AssemblyInitialize]";
         #endregion
 
@@ -70,10 +72,14 @@ namespace Dibix.Testing
 
         #region Public Methods
         [TestInitialize]
-        public async Task TestInitialize()
+        public Task TestInitialize()
         {
             Scope = TestClassInstanceScope.TestInitialize;
-            await OnTestInitialize().ConfigureAwait(false);
+
+            // Started synchronously: Activity.Current is an AsyncLocal, so an activity started inside an async method would not flow to the test method
+            _testCaseActivity = StartTestCaseActivity(TestContext);
+
+            return OnTestInitialize();
         }
         #endregion
 
@@ -243,6 +249,14 @@ Value: {instance}");
             await OnTestInitialized().ConfigureAwait(false);
         }
 
+        // Only a carrier for the W3C baggage item test.case.name, which HTTP clients propagate to the host, so a host span can be traced back to the test
+        // See: https://opentelemetry.io/docs/specs/semconv/registry/attributes/test
+        private static Activity StartTestCaseActivity(TestContext testContext)
+        {
+            return new Activity("Dibix.Testing.TestCase").AddBaggage("test.case.name", $"{testContext.FullyQualifiedTestClassName}.{testContext.TestName}")
+                                                         .Start();
+        }
+
         private void OnTestFinished()
         {
             if (_testOutputHelper == null)
@@ -301,6 +315,7 @@ Value: {instance}");
                 _unhandledExceptionDiagnostics?.Dispose();
                 _testOutputHelper?.Dispose();
                 _testResultFileManager?.Complete();
+                _testCaseActivity?.Stop();
             }
         }
         #endregion
