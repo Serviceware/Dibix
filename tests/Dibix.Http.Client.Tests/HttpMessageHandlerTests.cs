@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Dibix.Testing;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -139,6 +141,51 @@ namespace Dibix.Http.Client.Tests
 
             protectedMock.Verify("TraceRequestAsync", useHandler ? Times.Once() : Times.Never(), ItExpr.IsAny<HttpRequestMessage>(), ItExpr.IsAny<HttpRequestTrace>());
             protectedMock.Verify("TraceResponseAsync", useHandler ? Times.Once() : Times.Never(), ItExpr.IsAny<HttpResponseMessage>(), ItExpr.IsAny<HttpRequestTrace>());
+        }
+
+        [TestMethod]
+        [DataRow(false, false, null,                                        DisplayName = $"{nameof(BaggagePropagationHandler)}(Without activity)")]
+        [DataRow(true,  false, null,                                        DisplayName = $"{nameof(BaggagePropagationHandler)}(Without baggage)")]
+        [DataRow(true,  true,  "k=v,test.case.name=My%20test%2C%20%3D%231", DisplayName = $"{nameof(BaggagePropagationHandler)}(With baggage)")]
+        public async Task BaggagePropagationHandler(bool useActivity, bool useBaggage, string? expectedHeader)
+        {
+            using Activity? activity = useActivity ? new Activity("Test").Start() : null;
+            if (useBaggage)
+            {
+                activity!.AddBaggage("test.case.name", "My test, =#1");
+                activity.AddBaggage("k", "v");
+            }
+
+            HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "http://localhost");
+            await SendBaggagePropagationRequest(request).ConfigureAwait(false);
+
+            string? actualHeader = request.Headers.TryGetValues("baggage", out IEnumerable<string>? values) ? String.Join(",", values) : null;
+            Assert.AreEqual(expectedHeader, actualHeader);
+        }
+
+        [TestMethod]
+        public async Task BaggagePropagationHandler_ExistingHeaderIsKept()
+        {
+            using Activity activity = new Activity("Test").Start();
+            activity.AddBaggage("k", "v");
+
+            HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, "http://localhost");
+            request.Headers.Add("baggage", "existing=1");
+            await SendBaggagePropagationRequest(request).ConfigureAwait(false);
+
+            Assert.AreEqual("existing=1", String.Join(",", request.Headers.GetValues("baggage")));
+        }
+
+        private static async Task SendBaggagePropagationRequest(HttpRequestMessage request)
+        {
+            Mock<HttpMessageHandler> innerHandler = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+
+            innerHandler.Protected()
+                        .Setup<Task<HttpResponseMessage>>("SendAsync", request, ItExpr.IsAny<CancellationToken>())
+                        .ReturnsAsync(new HttpResponseMessage(HttpStatusCode.OK));
+
+            HttpMessageInvoker invoker = new HttpMessageInvoker(new BaggagePropagationHttpMessageHandler { InnerHandler = innerHandler.Object });
+            using HttpResponseMessage _ = await invoker.SendAsync(request, CancellationToken.None).ConfigureAwait(false);
         }
     }
 }

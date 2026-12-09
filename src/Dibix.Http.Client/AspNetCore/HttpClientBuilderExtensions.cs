@@ -17,6 +17,9 @@ namespace Microsoft.Extensions.DependencyInjection
             AddHttpMessageHandler<TraceProxyHttpMessageHandler>(builder, excludedHandlers);
             AddHttpMessageHandler<EnsureSuccessStatusCodeHttpMessageHandler>(builder, excludedHandlers);
             AddHttpMessageHandler<TraceSourceHttpMessageHandler>(builder, excludedHandlers);
+#if NETFRAMEWORK
+            AddHttpMessageHandler<BaggagePropagationHttpMessageHandler>(builder, excludedHandlers);
+#endif
             return builder;
         }
 
