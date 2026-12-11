@@ -1,4 +1,5 @@
 name: Release
+run-name: 'Release: ${{ github.event.workflow_run.display_title }}'
 
 # Releases a successful build of main or rel/v* after approval of the 'release' environment, which replaces tagging a build with 'auto-release'.
 # It is a separate workflow, so the build finishes on its own: its status (and the README badge) doesn't depend on whether a build is released.
@@ -28,15 +29,15 @@ env:
   BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
 
 jobs:
-  release:
-    name: Release
+  # Computes the version before the approval, so the release job waiting for it already shows which version it releases
+  version:
+    name: Version
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      actions: read # Download the artifacts of the build
-      contents: write
-      id-token: write # NuGet trusted publishing exchanges the GitHub OIDC token for a temporary API key
+    outputs:
+      version: ${{ steps.nbgv.outputs.NuGetPackageVersion }}
+      publicRelease: ${{ steps.nbgv.outputs.PublicRelease }}
+      prereleaseVersion: ${{ steps.nbgv.outputs.PrereleaseVersion }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,6 +52,32 @@ jobs:
       - name: 🖌️ Initialize NBGV
         id: nbgv
         uses: dotnet/nbgv@v0.5.2
+
+      - name: 📋 Summarize release
+        env:
+          VERSION: ${{ steps.nbgv.outputs.NuGetPackageVersion }}
+          BUILD_TITLE: ${{ github.event.workflow_run.display_title }}
+          BUILD_URL: ${{ github.event.workflow_run.html_url }}
+        run: echo "Ready to release **v$VERSION** from [$BUILD_TITLE]($BUILD_URL)" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release v${{ needs.version.outputs.version }}
+    needs: version
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      actions: read # Download the artifacts of the build
+      contents: write
+      id-token: write # NuGet trusted publishing exchanges the GitHub OIDC token for a temporary API key
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: 🧰 Ensure .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
 
       - name: 📬 Download artifacts
         uses: actions/download-artifact@v8
@@ -101,8 +128,8 @@ jobs:
           flavor: latest=false
           labels: org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
           tags: |
-            type=raw,value=${{ steps.nbgv.outputs.NuGetPackageVersion }}
-            type=raw,value=latest,enable=${{ steps.nbgv.outputs.PublicRelease == 'True' }}
+            type=raw,value=${{ needs.version.outputs.version }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'True' }}
 
       - name: 🐋 Build and push docker image (Dibix.Http.Host)
         uses: docker/build-push-action@v7
@@ -121,8 +148,8 @@ jobs:
           flavor: latest=false
           labels: org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
           tags: |
-            type=raw,value=${{ steps.nbgv.outputs.NuGetPackageVersion }}
-            type=raw,value=latest,enable=${{ steps.nbgv.outputs.PublicRelease == 'True' }}
+            type=raw,value=${{ needs.version.outputs.version }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'True' }}
 
       - name: 🐋 Build and push docker image (Dibix.Worker.Host)
         uses: docker/build-push-action@v7
@@ -147,9 +174,9 @@ jobs:
       - name: 📝 Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.nbgv.outputs.NuGetPackageVersion }}
-          PUBLIC_RELEASE: ${{ steps.nbgv.outputs.PublicRelease }}
-          PRERELEASE_VERSION: ${{ steps.nbgv.outputs.PrereleaseVersion }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PUBLIC_RELEASE: ${{ needs.version.outputs.publicRelease }}
+          PRERELEASE_VERSION: ${{ needs.version.outputs.prereleaseVersion }}
           RELEASE_NOTES: ${{ steps.notes.outputs.result }}
         run: |
           assets=(artifacts/nuget-packages/*.nupkg artifacts/publish-output-*/*.zip)
