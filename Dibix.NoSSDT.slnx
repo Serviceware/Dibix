@@ -4,6 +4,7 @@
     <File Path=".github/msbuild/zip-publish.targets" />
     <File Path=".github/scripts/release-notes.js" />
     <File Path=".github/workflows/build.yml" />
+    <File Path=".github/workflows/release.yml" />
     <File Path="build/msbuild-targets/Generator.targets" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Build.targets" />
