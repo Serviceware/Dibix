@@ -1,0 +1,375 @@
+name: Dibix
+
+# Only build branches that need their own build. Every other branch is built through its pull request.
+# Otherwise a pull request from a branch in this repository (e.g. dependabot) starts two builds,
+# which report the same checks on the same commit.
+on:
+  push:
+    branches:
+      - main
+      - rel/v*
+  pull_request:
+    branches:
+      - main
+      - rel/v*
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: Build configuration
+        type: choice
+        default: Release
+        options:
+          - Debug
+          - Release
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CONFIGURATION: ${{ inputs.configuration || 'Release' }}
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  HOST_PROJECTS: Dibix.Http.Host Dibix.Worker.Host
+
+jobs:
+  build:
+    name: ${{ matrix.operatingSystem }}
+    runs-on: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - operatingSystem: Linux
+            artifactSuffix: linux
+            image: ubuntu-latest
+            runtimeIdentifier: linux-x64
+            # Linux runs all test projects, including those that require Testcontainers, so it provides the most complete coverage
+            testProjects: Dibix.Dapper.Tests Dibix.Generators.Tests Dibix.Http.Client.Tests Dibix.Http.Host.Tests Dibix.Http.Server.Tests Dibix.Sdk.Tests Dibix.Tests
+            testArguments: ''
+          - operatingSystem: macOS
+            artifactSuffix: macos
+            image: macos-latest
+            runtimeIdentifier: osx-x64
+            # Dibix.Dapper.Tests and Dibix.Http.Host.Tests require Testcontainers.MsSql and the docker image is only available for Linux
+            testProjects: Dibix.Generators.Tests Dibix.Http.Client.Tests Dibix.Http.Server.Tests Dibix.Sdk.Tests Dibix.Tests
+            testArguments: --environment HasNoTestContainerSupport=True
+          - operatingSystem: Windows
+            artifactSuffix: windows
+            image: windows-latest
+            runtimeIdentifier: win-x64
+            # Dibix.Dapper.Tests and Dibix.Http.Host.Tests require Testcontainers.MsSql and the docker image is only available for Linux
+            testProjects: Dibix.Generators.Tests Dibix.Http.Client.Tests Dibix.Http.Server.Tests Dibix.Sdk.Tests Dibix.Tests
+            testArguments: --environment HasNoTestContainerSupport=True
+    env:
+      RUNTIME_IDENTIFIER: ${{ matrix.runtimeIdentifier }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Nerdbank.GitVersioning needs the full history to compute the version
+
+      # Long term investigation for sporadically failing test 'Dibix.Http.Server.Tests.HttpParameterResolverTest.Compile_EnvironmentSource'
+      # due to DNS resolution issues: 'nodename nor servname provided, or not known'
+      - name: 🧐 Collect DNS resolution issue diagnostics
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          cat /etc/hosts
+          Write-Output "Dns.GetHostName(): $([System.Net.Dns]::GetHostName())"
+          try { Write-Output "Dns.GetHostEntry(Dns.GetHostName()): $([System.Net.Dns]::GetHostEntry([System.Net.Dns]::GetHostName()).HostName)" } catch { Write-Output $_.Exception.Message }
+          try { Write-Output "Dns.GetHostEntry(''): $([System.Net.Dns]::GetHostEntry("""").HostName)" } catch { Write-Output $_.Exception.Message }
+
+      - name: 🧰 Ensure .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # The runtime specific assets of the hosts are restored when publishing them
+      - name: 📦 Restore NuGet packages
+        run: dotnet restore Dibix.NoSSDT.slnx --verbosity minimal
+
+      # Don't pass --no-self-contained here: as a global property it makes MSBuild build referenced projects twice in parallel,
+      # which fails randomly with files being used by another process
+      - name: 🏭 Build solution (${{ env.CONFIGURATION }})
+        run: |
+          dotnet build Dibix.NoSSDT.slnx --configuration "$CONFIGURATION" \
+                                         --no-restore \
+                                         -bl:"artifacts/build/logs/$CONFIGURATION/Dibix.binlog"
+
+      - name: 📈 Install ReportGenerator
+        run: dotnet tool install --tool-path .tools dotnet-reportgenerator-globaltool
+
+      # Runs every test project even if a previous one failed, and fails afterwards
+      - name: 🧪 Test
+        id: test
+        timeout-minutes: 90
+        env:
+          TEST_PROJECTS: ${{ matrix.testProjects }}
+          TEST_ARGUMENTS: ${{ matrix.testArguments }}
+        run: |
+          read -r -a testArguments <<< "$TEST_ARGUMENTS"
+          mkdir -p artifacts/test
+          failed=0
+          for project in $TEST_PROJECTS; do
+            echo "::group::🧪 Test $project"
+            results="artifacts/test-results/$project"
+            dotnet test "tests/$project" --configuration "$CONFIGURATION" \
+                                         --no-build \
+                                         --no-restore \
+                                         --results-directory "$results" \
+                                         --logger "trx;LogFileName=$project.trx" \
+                                         --collect:"XPlat Code Coverage" \
+                                         --blame-hang-timeout 15m \
+                                         "${testArguments[@]}" \
+                                         -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.DeterministicReport=True \
+                                         || { failed=1; echo "::error::Tests failed: $project"; }
+            cp "$results/$project.trx" artifacts/test/ || true
+            for coverage in "$results"/*/coverage.cobertura.xml; do
+              [ -f "$coverage" ] && cp "$coverage" "artifacts/test/$project.xml"
+            done
+            echo "::endgroup::"
+          done
+          exit $failed
+
+      - name: 🔗 Merge code coverage results
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
+        run: |
+          .tools/reportgenerator -reports:"artifacts/test/*.xml" \
+                                 -targetdir:artifacts/test/Report \
+                                 -reporttypes:"HtmlInline;MarkdownSummaryGithub"
+
+      - name: ☑️ Publish code coverage summary
+        if: ${{ !cancelled() && steps.test.outcome != 'skipped' && runner.os == 'Linux' }}
+        run: cat artifacts/test/Report/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 📦 Pack
+        if: runner.os == 'Linux'
+        run: |
+          for project in Dibix Dibix.Dapper Dibix.Http.Client Dibix.Http.Server Dibix.Http.Server.AspNet Dibix.Http.Server.AspNetCore Dibix.Sdk.Cli Dibix.Testing Dibix.Worker.Abstractions; do
+            dotnet pack "src/$project" --configuration "$CONFIGURATION" \
+                                       --no-build \
+                                       --no-restore \
+                                       --output artifacts/packages
+          done
+
+      # Publishes each host framework-dependent and self-contained as a zip file with the files at its root.
+      # The zip file is created by .github/msbuild/zip-publish.targets, which only this step loads, so other dotnet commands aren't affected.
+      # Linux also publishes for linux-musl-x64, which the docker images are built from.
+      # dotnet publish restores and builds for the runtime itself, the libraries are reused from the solution build.
+      # Currently causing some IL2026 errors (..which has 'RequiresUnreferencedCodeAttribute' can break functionality when trimming application code)
+      # See: https://github.com/dotnet/aspnetcore/issues/27384
+      #-p:PublishTrimmed=True
+      #-p:NoWarn=1144
+      - name: 🌐 Publish hosts
+        run: |
+          runtimeIdentifiers=("$RUNTIME_IDENTIFIER")
+          if [ "$RUNNER_OS" == "Linux" ]; then
+            runtimeIdentifiers+=(linux-musl-x64)
+          fi
+
+          for runtimeIdentifier in "${runtimeIdentifiers[@]}"; do
+            for project in $HOST_PROJECTS; do
+              for selfContained in --no-self-contained --self-contained; do
+                name="$project.$runtimeIdentifier"
+                if [ "$selfContained" == "--self-contained" ]; then
+                  name+=".self-contained"
+                fi
+
+                echo "::group::🌐 Publish $name"
+                dotnet publish "src/$project" --configuration "$CONFIGURATION" \
+                                              --runtime "$runtimeIdentifier" \
+                                              "$selfContained" \
+                                              --output "artifacts/publish-output/$name" \
+                                              -bl:"artifacts/build/logs/$CONFIGURATION/$name.binlog" \
+                                              -p:IgnoreProjectGuid=True \
+                                              -p:PublishReadyToRun=True \
+                                              -p:PublishSingleFile=True \
+                                              -p:IncludeNativeLibrariesForSelfExtract=True \
+                                              -p:CustomAfterMicrosoftCommonTargets="$GITHUB_WORKSPACE/.github/msbuild/zip-publish.targets" \
+                                              -p:PublishZipFile="$GITHUB_WORKSPACE/artifacts/publish/$name.zip"
+                echo "::endgroup::"
+              done
+            done
+          done
+
+      - name: 💾 Upload build output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-output-${{ matrix.artifactSuffix }}
+          path: artifacts/build
+          if-no-files-found: ignore
+
+      - name: 💾 Upload test output
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-output-${{ matrix.artifactSuffix }}
+          path: artifacts/test
+          if-no-files-found: ignore
+
+      - name: 💾 Upload publish output
+        uses: actions/upload-artifact@v7
+        with:
+          name: publish-output-${{ matrix.artifactSuffix }}
+          path: artifacts/publish
+          if-no-files-found: error
+
+      - name: 💾 Upload NuGet packages
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuget-packages
+          path: artifacts/packages
+          if-no-files-found: error
+
+  # Waits for approval of the 'release' environment, which replaces tagging a build with 'auto-release'.
+  # Every step can safely run again, so after an infrastructure failure 'Re-run failed jobs' just repeats the job.
+  # Only main and rel/v* release (the environment allows only those branches as well), so other branches skip the job instead of failing it.
+  release:
+    name: Release
+    needs: build
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/rel/v'))
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      id-token: write # NuGet trusted publishing exchanges the GitHub OIDC token for a temporary API key
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Nerdbank.GitVersioning needs the full history to compute the version
+
+      - name: 🧰 Ensure .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: 🖌️ Initialize NBGV
+        id: nbgv
+        uses: dotnet/nbgv@v0.5.2
+
+      - name: 📬 Download artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: '{nuget-packages,publish-output-*}'
+          path: artifacts
+
+      # Trusted publishing: the API key is only valid for an hour, so it is requested right before pushing
+      - name: 🔑 Log in to NuGet
+        id: nuget
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USERNAME }}
+
+      # Packages that already exist on nuget.org are skipped, so a rerun only pushes the missing ones
+      - name: 🚀 Publish packages
+        env:
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+        run: |
+          dotnet nuget push "artifacts/nuget-packages/*.nupkg" --source https://api.nuget.org/v3/index.json \
+                                                               --api-key "$NUGET_API_KEY" \
+                                                               --skip-duplicate
+
+      - name: 📂 Extract build output for docker images
+        run: |
+          for project in $HOST_PROJECTS; do
+            unzip -q -o "artifacts/publish-output-linux/$project.linux-musl-x64.self-contained.zip" -d "$RUNNER_TEMP/docker/$project"
+          done
+
+      - name: 🔑 Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 🧰 Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      # Pushing the same tags again is harmless, so a rerun just repeats these steps
+      - name: 🏷️ Docker metadata (Dibix.Http.Host)
+        id: docker-metadata-http-host
+        uses: docker/metadata-action@v6
+        with:
+          images: servicewareit/dibix-http-host
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ steps.nbgv.outputs.NuGetPackageVersion }}
+            type=raw,value=latest,enable=${{ steps.nbgv.outputs.PublicRelease == 'True' }}
+
+      - name: 🐋 Build and push docker image (Dibix.Http.Host)
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ runner.temp }}/docker/Dibix.Http.Host
+          file: src/Dibix.Http.Host/Dockerfile
+          push: true
+          tags: ${{ steps.docker-metadata-http-host.outputs.tags }}
+          labels: ${{ steps.docker-metadata-http-host.outputs.labels }}
+
+      - name: 🏷️ Docker metadata (Dibix.Worker.Host)
+        id: docker-metadata-worker-host
+        uses: docker/metadata-action@v6
+        with:
+          images: servicewareit/dibix-worker-host
+          flavor: latest=false
+          tags: |
+            type=raw,value=${{ steps.nbgv.outputs.NuGetPackageVersion }}
+            type=raw,value=latest,enable=${{ steps.nbgv.outputs.PublicRelease == 'True' }}
+
+      - name: 🐋 Build and push docker image (Dibix.Worker.Host)
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ runner.temp }}/docker/Dibix.Worker.Host
+          file: src/Dibix.Worker.Host/Dockerfile
+          push: true
+          tags: ${{ steps.docker-metadata-worker-host.outputs.tags }}
+          labels: ${{ steps.docker-metadata-worker-host.outputs.labels }}
+
+      - name: 📝 Generate release notes
+        id: notes
+        uses: actions/github-script@v9
+        with:
+          result-encoding: string
+          script: |
+            const releaseNotes = require('./.github/scripts/release-notes.js');
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            return await releaseNotes({ github, context }, { sha: context.sha, runUrl });
+
+      # If a previous attempt already created the release, a rerun only uploads the assets again
+      - name: 📝 Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.nbgv.outputs.NuGetPackageVersion }}
+          PUBLIC_RELEASE: ${{ steps.nbgv.outputs.PublicRelease }}
+          PRERELEASE_VERSION: ${{ steps.nbgv.outputs.PrereleaseVersion }}
+          RELEASE_NOTES: ${{ steps.notes.outputs.result }}
+        run: |
+          assets=(artifacts/nuget-packages/*.nupkg artifacts/publish-output-*/*.zip)
+
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release upload "v$VERSION" "${assets[@]}" --clobber
+            exit 0
+          fi
+
+          printf '%s' "$RELEASE_NOTES" > "$RUNNER_TEMP/release-notes.md"
+
+          flags=()
+          if [ "$PUBLIC_RELEASE" != "True" ]; then
+            flags+=(--draft)
+          fi
+          if [ -n "$PRERELEASE_VERSION" ]; then
+            flags+=(--prerelease)
+          fi
+          if [ ${#flags[@]} -eq 0 ]; then
+            flags+=(--latest)
+          fi
+
+          gh release create "v$VERSION" --target "$GITHUB_SHA" \
+                                        --title "v$VERSION" \
+                                        --notes-file "$RUNNER_TEMP/release-notes.md" \
+                                        "${flags[@]}" \
+                                        "${assets[@]}"

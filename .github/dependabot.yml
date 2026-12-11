@@ -20,6 +20,12 @@ updates:
       - dependency-name: '*'
         update-types: 
           - version-update:semver-major
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 999
+    rebase-strategy: disabled
   - package-ecosystem: nuget
     directory: /
     schedule:

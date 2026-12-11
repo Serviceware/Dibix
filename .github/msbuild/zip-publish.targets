@@ -1,0 +1,9 @@
+<Project>
+
+  <!-- Zips the publish output of the published project, used by .github/workflows/build.yml via CustomAfterMicrosoftCommonTargets -->
+  <Target Name="ZipPublishOutput" AfterTargets="Publish" Condition="'$(PublishZipFile)' != ''">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName($(PublishZipFile)))" />
+    <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(PublishZipFile)" Overwrite="true" />
+  </Target>
+
+</Project>
