@@ -39,6 +39,7 @@ When working inside the devcontainer, verify changes using the tools available t
   dotnet list src/Dibix.Testing/Dibix.Testing.csproj package --include-transitive | grep -i "SSH.NET"
   ```
 - **`gh` CLI** — use it to investigate PRs and issues in this repo, and the GitHub Actions runs of `.github/workflows/build.yml` (e.g. `gh run view <run-id> --log-failed` to confirm a fix against a failed build).
+- **`actionlint`** — lint `.github/workflows` after changing a workflow; it also runs `shellcheck` on the `run` steps.
 - **`ilspycmd`** (dotnet tool) — use it to reverse-engineer/decompile libraries when source isn't available (e.g. inspecting a NuGet package's actual behavior).
 
 All tests, including the Testcontainers/Docker-backed ones, can and should be run in the devcontainer. Run the full suite with `dotnet test Dibix.slnx`.

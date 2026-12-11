@@ -28,6 +28,10 @@ RUN apt-get update && export DEBIAN_FRONTEND=noninteractive \
       ca-certificates \
       gnupg \
       unzip \
+      # Archiving the host publish output like the GitHub Actions runners do (.github/workflows/build.yml)
+      zip \
+      # Linting shell scripts, also used by actionlint for the run steps of GitHub Actions workflows
+      shellcheck \
       # Search tools (the agents use these heavily)
       ripgrep \
       fd-find \
@@ -64,6 +68,10 @@ RUN ARCH=$(dpkg --print-architecture) \
  && curl -fsSL "https://github.com/ogulcancelik/herdr/releases/latest/download/herdr-linux-${HERDR_ARCH}" \
       -o /usr/local/bin/herdr \
  && chmod +x /usr/local/bin/herdr
+
+# ─── actionlint (linter for the GitHub Actions workflows in .github/workflows) ───
+# Official download script; each image rebuild picks up the newest version, same as herdr above.
+RUN curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | bash -s -- latest /usr/local/bin
 
 # ─── Azure CLI (az login for the azure-devops MCP server; see .devcontainer/post-create.sh) ───
 # Official install script — it manages its own apt repo/GPG key and dependencies, same pattern
@@ -143,7 +151,7 @@ WORKDIR /workspace
 USER $USERNAME
 
 # Verify toolchain
-RUN dotnet --version && node --version && opencode --version && herdr --version && az version && ilspycmd --version
+RUN dotnet --version && node --version && opencode --version && herdr --version && az version && ilspycmd --version && actionlint -version && shellcheck --version && zip --version
 
 ENV SHELL=/bin/zsh
 CMD ["zsh"]
