@@ -68,6 +68,7 @@
     <Project Path="tests/Dibix.Dapper.Tests/Dibix.Dapper.Tests.csproj" />
     <Project Path="tests/Dibix.Generators.Tests/Dibix.Generators.Tests.csproj" />
     <Project Path="tests/Dibix.Http.Client.Tests/Dibix.Http.Client.Tests.csproj" />
+    <Project Path="tests/Dibix.Http.Host.Tests/Dibix.Http.Host.Tests.csproj" />
     <Project Path="tests/Dibix.Http.Server.Tests/Dibix.Http.Server.Tests.csproj" />
     <Project Path="tests/Dibix.Sdk.Tests/Dibix.Sdk.Tests.csproj" />
     <Project Path="tests/Dibix.Tests/Dibix.Tests.csproj" />
