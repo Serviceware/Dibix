@@ -1,18 +1,12 @@
 name: Release
-run-name: 'Release: ${{ github.event.workflow_run.display_title }}'
+run-name: Release ${{ github.ref_name }}
 
-# Releases a successful build of main or rel/v* after approval of the 'release' environment, which replaces tagging a build with 'auto-release'.
-# It is a separate workflow, so the build finishes on its own: its status (and the README badge) doesn't depend on whether a build is released.
+# Releases the build of the selected branch's latest commit when started manually ('Run workflow' or 'gh workflow run release.yml --ref <branch>'),
+# which replaces tagging a build with 'auto-release'. The build's summary shows the version it would release.
+# Only main and rel/v* can be released: the 'release' environment, which holds the secrets, only allows these branches.
 # Every step can safely run again, so after an infrastructure failure 'Re-run failed jobs' just repeats the job.
 on:
-  workflow_run:
-    workflows:
-      - Dibix
-    types:
-      - completed
-    branches:
-      - main
-      - rel/v*
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -25,54 +19,71 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   HOST_PROJECTS: Dibix.Http.Host Dibix.Worker.Host
-  # A workflow_run runs in the context of the default branch, so the commit of the build is passed on explicitly
-  BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
 
 jobs:
-  # Computes the version before the approval, so the release job waiting for it already shows which version it releases
+  # Finds the build of the commit and reads its version, so the release job is named after the version it releases
   version:
     name: Version
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read # Find the build and download its artifacts
     outputs:
-      version: ${{ steps.nbgv.outputs.NuGetPackageVersion }}
-      publicRelease: ${{ steps.nbgv.outputs.PublicRelease }}
-      prereleaseVersion: ${{ steps.nbgv.outputs.PrereleaseVersion }}
+      buildRunId: ${{ steps.build.outputs.runId }}
+      version: ${{ steps.version.outputs.version }}
+      publicRelease: ${{ steps.version.outputs.publicRelease }}
+      prereleaseVersion: ${{ steps.version.outputs.prereleaseVersion }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          fetch-depth: 0 # Nerdbank.GitVersioning needs the full history to compute the version
-
-      - name: 🧰 Ensure .NET SDK
-        uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-
-      - name: 🖌️ Initialize NBGV
-        id: nbgv
-        uses: dotnet/nbgv@v0.5.2
-
-      - name: 📋 Summarize release
+      - name: 🔎 Find build
+        id: build
         env:
-          VERSION: ${{ steps.nbgv.outputs.NuGetPackageVersion }}
-          BUILD_TITLE: ${{ github.event.workflow_run.display_title }}
-          BUILD_URL: ${{ github.event.workflow_run.html_url }}
-        run: echo "Ready to release **v$VERSION** from [$BUILD_TITLE]($BUILD_URL)" >> "$GITHUB_STEP_SUMMARY"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != refs/heads/rel/v* ]]; then
+            echo "::error::Only main and rel/v* can be released, not $GITHUB_REF_NAME"
+            exit 1
+          fi
+
+          runId=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.workflow_runs[0].id // empty')
+          if [ -z "$runId" ]; then
+            echo "::error::There is no successful build of $GITHUB_SHA on $GITHUB_REF_NAME yet. Wait for it to finish, or rerun it if it failed."
+            exit 1
+          fi
+          echo "runId=$runId" >> "$GITHUB_OUTPUT"
+
+      - name: 📬 Download version
+        uses: actions/download-artifact@v8
+        with:
+          name: version
+          path: version
+          run-id: ${{ steps.build.outputs.runId }}
+          github-token: ${{ github.token }}
+
+      - name: 🏷️ Read version
+        id: version
+        env:
+          BUILD_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ steps.build.outputs.runId }}
+        run: |
+          {
+            echo "version=$(jq -r .Properties.NuGetPackageVersion version/version.json)"
+            echo "publicRelease=$(jq -r .Properties.PublicRelease version/version.json)"
+            echo "prereleaseVersion=$(jq -r .Properties.PrereleaseVersion version/version.json)"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing **v$(jq -r .Properties.NuGetPackageVersion version/version.json)** from [this build]($BUILD_URL)" >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Release v${{ needs.version.outputs.version }}
     needs: version
     runs-on: ubuntu-latest
-    environment: release
+    # Only for the secrets and the branch restriction: no deployment is recorded
+    environment:
+      name: release
+      deployment: false
     permissions:
       actions: read # Download the artifacts of the build
       contents: write
       id-token: write # NuGet trusted publishing exchanges the GitHub OIDC token for a temporary API key
     steps:
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: 🧰 Ensure .NET SDK
         uses: actions/setup-dotnet@v6
@@ -84,7 +95,7 @@ jobs:
         with:
           pattern: '{nuget-packages,publish-output-*}'
           path: artifacts
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ needs.version.outputs.buildRunId }}
           github-token: ${{ github.token }}
 
       # Trusted publishing: the API key is only valid for an hour, so it is requested right before pushing
@@ -119,14 +130,12 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       # Pushing the same tags again is harmless, so a rerun just repeats these steps
-      # The revision label is set explicitly, because the metadata action would take the commit of the default branch
       - name: 🏷️ Docker metadata (Dibix.Http.Host)
         id: docker-metadata-http-host
         uses: docker/metadata-action@v6
         with:
           images: servicewareit/dibix-http-host
           flavor: latest=false
-          labels: org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
           tags: |
             type=raw,value=${{ needs.version.outputs.version }}
             type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'True' }}
@@ -146,7 +155,6 @@ jobs:
         with:
           images: servicewareit/dibix-worker-host
           flavor: latest=false
-          labels: org.opencontainers.image.revision=${{ github.event.workflow_run.head_sha }}
           tags: |
             type=raw,value=${{ needs.version.outputs.version }}
             type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'True' }}
@@ -168,7 +176,7 @@ jobs:
           script: |
             const releaseNotes = require('./.github/scripts/release-notes.js');
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            return await releaseNotes({ github, context }, { sha: process.env.BUILD_SHA, runUrl });
+            return await releaseNotes({ github, context }, { sha: context.sha, runUrl });
 
       # If a previous attempt already created the release, a rerun only uploads the assets again
       - name: 📝 Create GitHub release
@@ -199,7 +207,7 @@ jobs:
             flags+=(--latest)
           fi
 
-          gh release create "v$VERSION" --target "$BUILD_SHA" \
+          gh release create "v$VERSION" --target "$GITHUB_SHA" \
                                         --title "v$VERSION" \
                                         --notes-file "$RUNNER_TEMP/release-notes.md" \
                                         "${flags[@]}" \

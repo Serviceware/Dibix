@@ -100,6 +100,18 @@ jobs:
                                          --no-restore \
                                          -bl:"artifacts/build/logs/$CONFIGURATION/Dibix.binlog"
 
+      # The release workflow releases this version, so it is stored with the build and shown in its summary
+      - name: 🏷️ Determine version
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p artifacts/version
+          dotnet msbuild src/Dibix -t:GetBuildVersion -getProperty:NuGetPackageVersion \
+                                                      -getProperty:PublicRelease \
+                                                      -getProperty:PrereleaseVersion \
+                                                      -p:Configuration="$CONFIGURATION" \
+                                                      > artifacts/version/version.json
+          echo "Version: **v$(jq -r .Properties.NuGetPackageVersion artifacts/version/version.json)**" >> "$GITHUB_STEP_SUMMARY"
+
       - name: 📈 Install ReportGenerator
         run: dotnet tool install --tool-path .tools dotnet-reportgenerator-globaltool
 
@@ -217,6 +229,14 @@ jobs:
         with:
           name: publish-output-${{ matrix.artifactSuffix }}
           path: artifacts/publish
+          if-no-files-found: error
+
+      - name: 💾 Upload version
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: version
+          path: artifacts/version
           if-no-files-found: error
 
       - name: 💾 Upload NuGet packages
