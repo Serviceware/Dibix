@@ -110,7 +110,13 @@ jobs:
                                                       -getProperty:PrereleaseVersion \
                                                       -p:Configuration="$CONFIGURATION" \
                                                       > artifacts/version/version.json
-          echo "Version: **v$(jq -r .Properties.NuGetPackageVersion artifacts/version/version.json)**" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "Version: **v$(jq -r .Properties.NuGetPackageVersion artifacts/version/version.json)**"
+            if [ "$GITHUB_EVENT_NAME" == "push" ]; then
+              echo
+              echo "Release this build: \`gh workflow run release.yml -f build=$GITHUB_RUN_ID\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 📈 Install ReportGenerator
         run: dotnet tool install --tool-path .tools dotnet-reportgenerator-globaltool

@@ -1,12 +1,17 @@
 name: Release
-run-name: Release ${{ github.ref_name }}
+run-name: Release build ${{ inputs.build }}
 
-# Releases the build of the selected branch's latest commit when started manually ('Run workflow' or 'gh workflow run release.yml --ref <branch>'),
-# which replaces tagging a build with 'auto-release'. The build's summary shows the version it would release.
-# Only main and rel/v* can be released: the 'release' environment, which holds the secrets, only allows these branches.
+# Releases a build of main or rel/v* when started manually, which replaces tagging a build with 'auto-release'.
+# The build is given by its run number ('Run workflow' or 'gh workflow run release.yml -f build=<run number>'),
+# so exactly that build is released, even if newer commits were pushed meanwhile. Its summary shows the version and the command.
 # Every step can safely run again, so after an infrastructure failure 'Re-run failed jobs' just repeats the job.
 on:
   workflow_dispatch:
+    inputs:
+      build:
+        description: Build run to release (the number in its URL)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ env:
   HOST_PROJECTS: Dibix.Http.Host Dibix.Worker.Host
 
 jobs:
-  # Finds the build of the commit and reads its version, so the release job is named after the version it releases
+  # Checks the build and reads its version, so the release job is named after the version it releases
   version:
     name: Version
     runs-on: ubuntu-latest
@@ -29,26 +34,49 @@ jobs:
       actions: read # Find the build and download its artifacts
     outputs:
       buildRunId: ${{ steps.build.outputs.runId }}
+      sha: ${{ steps.build.outputs.sha }}
       version: ${{ steps.version.outputs.version }}
       publicRelease: ${{ steps.version.outputs.publicRelease }}
       prereleaseVersion: ${{ steps.version.outputs.prereleaseVersion }}
     steps:
-      - name: 🔎 Find build
+      - name: 🔎 Check build
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
         run: |
+          # The 'release' environment, which holds the secrets, only allows main and rel/v*
           if [[ "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != refs/heads/rel/v* ]]; then
-            echo "::error::Only main and rel/v* can be released, not $GITHUB_REF_NAME"
+            echo "::error::Start the release from main or a rel/v* branch, not $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if [[ ! "$BUILD" =~ ^[0-9]+$ ]]; then
+            echo "::error::'$BUILD' is not a run number"
             exit 1
           fi
 
-          runId=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.workflow_runs[0].id // empty')
-          if [ -z "$runId" ]; then
-            echo "::error::There is no successful build of $GITHUB_SHA on $GITHUB_REF_NAME yet. Wait for it to finish, or rerun it if it failed."
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD")
+          path=$(jq -r .path <<< "$run")
+          event=$(jq -r .event <<< "$run")
+          branch=$(jq -r .head_branch <<< "$run")
+          conclusion=$(jq -r .conclusion <<< "$run")
+          if [ "$path" != ".github/workflows/build.yml" ] || [ "$event" != "push" ]; then
+            echo "::error::Run $BUILD is not a push build (.github/workflows/build.yml)"
             exit 1
           fi
-          echo "runId=$runId" >> "$GITHUB_OUTPUT"
+          if [[ "$branch" != "main" && "$branch" != rel/v* ]]; then
+            echo "::error::Run $BUILD built $branch, only main and rel/v* can be released"
+            exit 1
+          fi
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::Run $BUILD didn't succeed (${conclusion:-still running})"
+            exit 1
+          fi
+
+          {
+            echo "runId=$BUILD"
+            echo "sha=$(jq -r .head_sha <<< "$run")"
+          } >> "$GITHUB_OUTPUT"
 
       - name: 📬 Download version
         uses: actions/download-artifact@v8
@@ -74,6 +102,8 @@ jobs:
     name: Release v${{ needs.version.outputs.version }}
     needs: version
     runs-on: ubuntu-latest
+    env:
+      BUILD_SHA: ${{ needs.version.outputs.sha }}
     # Only for the secrets and the branch restriction: no deployment is recorded
     environment:
       name: release
@@ -84,6 +114,8 @@ jobs:
       id-token: write # NuGet trusted publishing exchanges the GitHub OIDC token for a temporary API key
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
 
       - name: 🧰 Ensure .NET SDK
         uses: actions/setup-dotnet@v6
@@ -130,12 +162,14 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       # Pushing the same tags again is harmless, so a rerun just repeats these steps
+      # The revision label is the released commit, which isn't necessarily the commit the release was started from
       - name: 🏷️ Docker metadata (Dibix.Http.Host)
         id: docker-metadata-http-host
         uses: docker/metadata-action@v6
         with:
           images: servicewareit/dibix-http-host
           flavor: latest=false
+          labels: org.opencontainers.image.revision=${{ needs.version.outputs.sha }}
           tags: |
             type=raw,value=${{ needs.version.outputs.version }}
             type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'True' }}
@@ -155,6 +189,7 @@ jobs:
         with:
           images: servicewareit/dibix-worker-host
           flavor: latest=false
+          labels: org.opencontainers.image.revision=${{ needs.version.outputs.sha }}
           tags: |
             type=raw,value=${{ needs.version.outputs.version }}
             type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'True' }}
@@ -176,7 +211,7 @@ jobs:
           script: |
             const releaseNotes = require('./.github/scripts/release-notes.js');
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            return await releaseNotes({ github, context }, { sha: context.sha, runUrl });
+            return await releaseNotes({ github, context }, { sha: process.env.BUILD_SHA, runUrl });
 
       # If a previous attempt already created the release, a rerun only uploads the assets again
       - name: 📝 Create GitHub release
@@ -207,7 +242,7 @@ jobs:
             flags+=(--latest)
           fi
 
-          gh release create "v$VERSION" --target "$GITHUB_SHA" \
+          gh release create "v$VERSION" --target "$BUILD_SHA" \
                                         --title "v$VERSION" \
                                         --notes-file "$RUNNER_TEMP/release-notes.md" \
                                         "${flags[@]}" \
