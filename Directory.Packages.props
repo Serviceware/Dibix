@@ -15,6 +15,14 @@
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
     <!--
+      Pinned transitive dependencies to fix NU1903 (CVE-2026-128145, GHSA-jhxf-6qff-p2jg): Microsoft.Data.SqlClient (8.0.0, latest),
+      Duende.IdentityModel (8.1.0, latest), Microsoft.Build.* (18.9.6) and SSH.NET (via Testcontainers 4.17.0, latest) reference <= 10.0.15.
+      Remove once they reference a patched version (>= 10.0.16).
+      Upstream: https://github.com/dotnet/SqlClient/issues/5228, https://github.com/DuendeSoftware/foss/pull/401, https://github.com/dotnet/msbuild/pull/15849
+      Removal tracked in https://github.com/Serviceware/Dibix/issues/251
+    -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <!--
       Do not update this package to 18.10 or higher until the SDK projects target the next LTS (.NET 12):
       MSBuild only ships implementation assemblies for net472 and for the TFM of the SDK its band ships in.
       18.9.x is the band of the .NET 10 SDK (net10.0), while 18.10+ belongs to the .NET 11 SDK (net11.0) and
@@ -74,6 +82,11 @@
       Removal tracked in https://github.com/Serviceware/Dibix/issues/191
     -->
     <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
+    <!--
+      Pinned transitive dependency, see Microsoft.Bcl.Cryptography above (https://github.com/Serviceware/Dibix/issues/251).
+      11.0.1 instead of 10.0.16, because Microsoft.Extensions.* 11.0.1 already require it (NU1109 otherwise).
+    -->
+    <PackageVersion Include="System.Text.Json" Version="11.0.1" />
     <PackageVersion Include="Testcontainers.MsSql" Version="4.17.0" />
     <PackageVersion Include="Testcontainers" Version="4.17.0" />
   </ItemGroup>
