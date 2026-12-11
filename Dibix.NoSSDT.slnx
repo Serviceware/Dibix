@@ -4,9 +4,7 @@
     <File Path=".github/msbuild/zip-publish.targets" />
     <File Path=".github/scripts/release-notes.js" />
     <File Path=".github/workflows/build.yml" />
-    <File Path="build/build.yml" />
     <File Path="build/msbuild-targets/Generator.targets" />
-    <File Path="build/release.yml" />
     <File Path="Directory.Build.props" />
     <File Path="Directory.Build.targets" />
     <File Path="Directory.Packages.props" />
@@ -14,33 +12,6 @@
     <File Path="NuGet.config" />
     <File Path="README.md" />
     <File Path="version.json" />
-  </Folder>
-  <Folder Name="/build/azure-pipeline-templates/">
-    <File Path="build/azure-pipelines-template/build-dotnet-no-self-contained.yml" />
-    <File Path="build/azure-pipelines-template/build-dotnet-self-contained.yml" />
-    <File Path="build/azure-pipelines-template/build-multiple.yml" />
-    <File Path="build/azure-pipelines-template/build.yml" />
-    <File Path="build/azure-pipelines-template/docker-multiple.yml" />
-    <File Path="build/azure-pipelines-template/docker-single.yml" />
-    <File Path="build/azure-pipelines-template/initialize.yml" />
-    <File Path="build/azure-pipelines-template/install-dotnet-sdk.yml" />
-    <File Path="build/azure-pipelines-template/nbgv.yml" />
-    <File Path="build/azure-pipelines-template/pack-dotnet.yml" />
-    <File Path="build/azure-pipelines-template/pack.yml" />
-    <File Path="build/azure-pipelines-template/publish-artifact.yml" />
-    <File Path="build/azure-pipelines-template/publish-coverage.yml" />
-    <File Path="build/azure-pipelines-template/publish-dotnet-no-self-contained.yml" />
-    <File Path="build/azure-pipelines-template/publish-dotnet-self-contained.yml" />
-    <File Path="build/azure-pipelines-template/publish-dotnet.yml" />
-    <File Path="build/azure-pipelines-template/publish-multiple.yml" />
-    <File Path="build/azure-pipelines-template/publish.yml" />
-    <File Path="build/azure-pipelines-template/restore.yml" />
-    <File Path="build/azure-pipelines-template/run.yml" />
-    <File Path="build/azure-pipelines-template/test-dotnet-cobertura.yml" />
-    <File Path="build/azure-pipelines-template/test-dotnet-native.yml" />
-    <File Path="build/azure-pipelines-template/test-dotnet.yml" />
-    <File Path="build/azure-pipelines-template/test.yml" />
-    <File Path="build/azure-pipelines-template/variables.yml" />
   </Folder>
   <Folder Name="/build/msbuild-targets/">
     <File Path="build/msbuild-targets/Generator.targets" />

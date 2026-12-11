@@ -1,3 +1,0 @@
-﻿steps:
-- script: nbgv cloud --common-vars --all-vars
-  displayName: 🖌️ Initialize NBGV
