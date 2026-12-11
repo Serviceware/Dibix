@@ -2,9 +2,10 @@ name: Issue use case check
 
 # Issue forms are bypassed when an issue is created via the API or `gh issue create --body` (e.g. by AI agents),
 # so ask for the missing use case here instead.
+# Issues labeled `dependencies` (e.g. removing a pinned package version) have no user scenario and are exempt.
 on:
   issues:
-    types: [opened, edited]
+    types: [opened, edited, labeled]
 
 permissions:
   issues: write
@@ -18,7 +19,8 @@ jobs:
           script: |
             const label = 'needs-use-case';
             const issue = context.payload.issue;
-            const hasUseCase = /^#{1,6}\s*use cases?\b/im.test(issue.body ?? '');
+            const isExempt = issue.labels.some(x => x.name === 'dependencies');
+            const hasUseCase = isExempt || /^#{1,6}\s*use cases?\b/im.test(issue.body ?? '');
             const hasLabel = issue.labels.some(x => x.name === label);
             const params = { owner: context.repo.owner, repo: context.repo.repo, issue_number: issue.number };
 

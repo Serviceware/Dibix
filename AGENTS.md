@@ -59,7 +59,7 @@ NuGet audit warnings are treated as errors, so a new advisory on a package that 
 3. **Pin as a last resort.** Only if the package author has not yet updated their reference, pin the vulnerable package to a patched version in `Directory.Packages.props`. Before pinning:
    - Search the upstream repository's GitHub issues (and PRs) for a report of the same problem, i.e. the author is aware or the community hits the same issue. Use `gh search issues` or the GitHub web search.
    - Add a comment next to the pin explaining why it exists and linking the upstream issue, if one was found.
-   - Create an issue in this repository to remove the pin once the author releases a fixed version, linking the upstream issue and naming the package that must be updated.
+   - Create an issue in this repository to remove the pin once the author releases a fixed version, linking the upstream issue and naming the package that must be updated. Add the `dependencies` label when creating it (`gh issue create --label dependencies`); it exempts the issue from the use-case check in `.github/workflows/issue-use-case.yml`.
 
 Never suppress the audit warning as a substitute for these steps.
 
