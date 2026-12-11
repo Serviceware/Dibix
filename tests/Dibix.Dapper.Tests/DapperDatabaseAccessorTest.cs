@@ -21,11 +21,11 @@ namespace Dibix.Dapper.Tests
         {
             const string commandText = "SELECT 1 UNION ALL SELECT 2";
             DatabaseAccessException exception = await Assert.ThrowsExactlyAsync<DatabaseAccessException>(() => accessor.QuerySingleAsync<int>(commandText, CommandType.Text, ParametersVisitor.Empty, default)).ConfigureAwait(false);
-            Assert.AreEqual("""
+            AssertEqual("""
                             Sequence contains more than one element
                             CommandType: Text
                             CommandText: <Inline>
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
             Assert.AreEqual(DatabaseAccessErrorCode.SequenceContainsMoreThanOneElement, exception.AdditionalErrorCode);
         });
 
@@ -34,11 +34,11 @@ namespace Dibix.Dapper.Tests
         {
             const string commandText = "SELECT 1 WHERE 1 = 2";
             DatabaseAccessException exception = Assert.ThrowsExactly<DatabaseAccessException>(() => accessor.QuerySingle<int>(commandText, CommandType.Text, ParametersVisitor.Empty));
-            Assert.AreEqual("""
+            AssertEqual("""
                             Sequence contains no elements
                             CommandType: Text
                             CommandText: <Inline>
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
             Assert.AreEqual(DatabaseAccessErrorCode.SequenceContainsNoElements, exception.AdditionalErrorCode);
         });
 
@@ -47,11 +47,11 @@ namespace Dibix.Dapper.Tests
         {
             const string commandText = "SELECT 1 UNION ALL SELECT 2";
             DatabaseAccessException exception = await Assert.ThrowsExactlyAsync<DatabaseAccessException>(() => accessor.QuerySingleOrDefaultAsync<int>(commandText, CommandType.Text, ParametersVisitor.Empty, default)).ConfigureAwait(false);
-            Assert.AreEqual("""
+            AssertEqual("""
                             Sequence contains more than one element
                             CommandType: Text
                             CommandText: <Inline>
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
             Assert.AreEqual(DatabaseAccessErrorCode.SequenceContainsMoreThanOneElement, exception.AdditionalErrorCode);
         });
 
@@ -62,11 +62,11 @@ namespace Dibix.Dapper.Tests
             using IMultipleResultReader reader = await accessor.QueryMultipleAsync(commandText, CommandType.Text, ParametersVisitor.Empty, default).ConfigureAwait(false);
             _ = await reader.ReadSingleAsync<int>().ConfigureAwait(false);
             DatabaseAccessException exception = await Assert.ThrowsExactlyAsync<DatabaseAccessException>(async () => await reader.ReadSingleAsync<int>().ConfigureAwait(false)).ConfigureAwait(false);
-            Assert.AreEqual("""
+            AssertEqual("""
                             Sequence contains more than one element
                             CommandType: Text
                             CommandText: <Inline>
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
             Assert.AreEqual(DatabaseAccessErrorCode.SequenceContainsMoreThanOneElement, exception.AdditionalErrorCode);
         });
 
@@ -77,11 +77,11 @@ namespace Dibix.Dapper.Tests
             using IMultipleResultReader reader = accessor.QueryMultiple(commandText, CommandType.Text, ParametersVisitor.Empty);
             _ = reader.ReadSingle<int>();
             DatabaseAccessException exception = Assert.ThrowsExactly<DatabaseAccessException>(() => reader.ReadSingle<int>());
-            Assert.AreEqual("""
+            AssertEqual("""
                             Sequence contains no elements
                             CommandType: Text
                             CommandText: <Inline>
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
             Assert.AreEqual(DatabaseAccessErrorCode.SequenceContainsNoElements, exception.AdditionalErrorCode);
         });
 
@@ -92,11 +92,11 @@ namespace Dibix.Dapper.Tests
             using IMultipleResultReader reader = accessor.QueryMultiple(commandText, CommandType.Text, ParametersVisitor.Empty);
             _ = reader.ReadSingle<int>();
             DatabaseAccessException exception = await Assert.ThrowsExactlyAsync<DatabaseAccessException>(() => reader.ReadSingleOrDefaultAsync<int>()).ConfigureAwait(false);
-            Assert.AreEqual("""
+            AssertEqual("""
                             Sequence contains more than one element
                             CommandType: Text
                             CommandText: <Inline>
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
             Assert.AreEqual(DatabaseAccessErrorCode.SequenceContainsMoreThanOneElement, exception.AdditionalErrorCode);
         });
 
@@ -189,11 +189,11 @@ namespace Dibix.Dapper.Tests
         {
             const string commandText = "SELECT 1";
             DatabaseAccessException exception = Assert.ThrowsExactly<DatabaseAccessException>(() => accessor.QuerySingle<Entity>(commandText, CommandType.Text, ParametersVisitor.Empty));
-            Assert.AreEqual("""
+            AssertEqual("""
                             Column name was not specified, therefore it cannot be mapped to type 'Dibix.Dapper.Tests.Entity'
                             CommandType: Text
                             CommandText: <Inline>
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
         });
 
         [TestMethod]
@@ -201,11 +201,11 @@ namespace Dibix.Dapper.Tests
         {
             const string commandText = "SELECT 1 AS [idx]";
             DatabaseAccessException exception = Assert.ThrowsExactly<DatabaseAccessException>(() => accessor.QuerySingle<Entity>(commandText, CommandType.Text, ParametersVisitor.Empty));
-            Assert.AreEqual("""
+            AssertEqual("""
                             Column 'idx' does not match a property on type 'Dibix.Dapper.Tests.Entity'
                             CommandType: Text
                             CommandText: <Inline>
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
         });
 
         [TestMethod]
@@ -396,11 +396,11 @@ namespace Dibix.Dapper.Tests
         {
             IParameterBuilder parameterBuilder = accessor.Parameters();
             InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => parameterBuilder.SetStructured("values", new StructuredType_String_Custom { "abc" }));
-            Assert.AreEqual("""
+            AssertEqual("""
                             The value at row 0 for column 'stringValue' has a length of 3 which exceeds the maximum length of the data type (1)
                             -
                             Value: abc
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
         });
 
         [TestMethod]
@@ -477,11 +477,11 @@ namespace Dibix.Dapper.Tests
             DatabaseAccessException singleException = Assert.ThrowsExactly<DatabaseAccessException>(() => accessor.QueryFile("THROW 404001, N'Not Found', 1", CommandType.Text, ParametersVisitor.Empty));
             Assert.AreEqual(404001, singleException.SqlErrorNumber);
             Assert.AreEqual(DatabaseAccessErrorCode.None, singleException.AdditionalErrorCode);
-            Assert.AreEqual("""
+            AssertEqual("""
                             Not Found
                             CommandType: Text
                             CommandText: <Inline>
-                            """, singleException.Message);
+                            """, singleException.Message, extension: "txt");
         });
 
         [TestMethod]
@@ -490,11 +490,11 @@ namespace Dibix.Dapper.Tests
             DatabaseAccessException singleException = await Assert.ThrowsExactlyAsync<DatabaseAccessException>(() => accessor.QueryFileAsync("THROW 404001, N'Not Found', 1", CommandType.Text, ParametersVisitor.Empty, CancellationToken.None));
             Assert.AreEqual(404001, singleException.SqlErrorNumber);
             Assert.AreEqual(DatabaseAccessErrorCode.None, singleException.AdditionalErrorCode);
-            Assert.AreEqual("""
+            AssertEqual("""
                             Not Found
                             CommandType: Text
                             CommandText: <Inline>
-                            """, singleException.Message);
+                            """, singleException.Message, extension: "txt");
         });
 
         [TestMethod]

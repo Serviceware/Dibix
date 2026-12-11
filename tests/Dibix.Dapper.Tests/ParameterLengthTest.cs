@@ -13,11 +13,11 @@ namespace Dibix.Dapper.Tests
         {
             IParameterBuilder parameterBuilder = accessor.Parameters();
             InvalidOperationException exception = Assert.ThrowsExactly<InvalidOperationException>(() => parameterBuilder.SetString("param", "value", size: 4));
-            Assert.AreEqual("""
+            AssertEqual("""
                             The value for parameter 'param' has a length of 5 which exceeds the maximum length of the data type (4)
                             -
                             Value: value
-                            """, exception.Message);
+                            """, exception.Message, extension: "txt");
         });
 
         [TestMethod]
