@@ -62,7 +62,7 @@ jobs:
               echo "Release this build:"
               echo
               echo '```'
-              echo "gh workflow run release.yml -f build=$GITHUB_RUN_ID"
+              echo "gh workflow run release.yml -f run_id=$GITHUB_RUN_ID"
               echo '```'
             fi
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,15 +1,18 @@
 name: Release
-run-name: Release build ${{ inputs.build }}
+run-name: Release run ${{ inputs.run_id }}
 
 # Releases a build of main or rel/v* when started manually, which replaces tagging a build with 'auto-release'.
-# The build is given by its run number ('Run workflow' or 'gh workflow run release.yml -f build=<run number>'),
+# The build is given by its run ID ('Run workflow' or 'gh workflow run release.yml -f run_id=<run ID>'),
 # so exactly that build is released, even if newer commits were pushed meanwhile. Its summary shows the version and the command.
+# The release can be started and approved while the build is still running: the approval only needs the version, which is computed
+# from the commit, and the release then waits for the build. If the build doesn't succeed, the release cancels itself,
+# so nothing is released and only the build shows the failure.
 # Every step can safely run again, so after an infrastructure failure 'Re-run failed jobs' just repeats the job.
 on:
   workflow_dispatch:
     inputs:
-      build:
-        description: Build run to release (the number in its URL)
+      run_id:
+        description: Run ID of the build to release (the number in its URL)
         required: true
         type: string
 
@@ -26,57 +29,49 @@ env:
   HOST_PROJECTS: Dibix.Http.Host Dibix.Worker.Host
 
 jobs:
-  # Checks the build and computes its version, so the release job is named after the version it releases
-  version:
-    name: Version
+  # Validates the build and computes its version, so the release job is named after the version it releases
+  prepare:
+    name: Prepare release
     runs-on: ubuntu-latest
     permissions:
       actions: read # Check the build
       contents: read # Check out the build's commit
     outputs:
-      buildRunId: ${{ steps.build.outputs.runId }}
+      runId: ${{ steps.build.outputs.runId }}
       sha: ${{ steps.build.outputs.sha }}
       version: ${{ steps.version.outputs.version }}
       publicRelease: ${{ steps.version.outputs.publicRelease }}
       prereleaseVersion: ${{ steps.version.outputs.prereleaseVersion }}
     steps:
-      - name: 🔎 Check build
+      - name: 🔎 Validate build
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD: ${{ inputs.build }}
+          RUN_ID: ${{ inputs.run_id }}
         run: |
-          # The 'release' environment, which holds the secrets, only allows main and rel/v*
-          if [[ "$GITHUB_REF" != "refs/heads/main" && "$GITHUB_REF" != refs/heads/rel/v* ]]; then
-            echo "::error::Start the release from main or a rel/v* branch, not $GITHUB_REF_NAME"
-            exit 1
-          fi
-          if [[ ! "$BUILD" =~ ^[0-9]+$ ]]; then
-            echo "::error::'$BUILD' is not a run number"
+          if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::'$RUN_ID' is not a run ID"
             exit 1
           fi
 
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BUILD")
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
           path=$(jq -r .path <<< "$run")
           event=$(jq -r .event <<< "$run")
           branch=$(jq -r .head_branch <<< "$run")
-          conclusion=$(jq -r .conclusion <<< "$run")
           if [ "$path" != ".github/workflows/build.yml" ] || [ "$event" != "push" ]; then
-            echo "::error::Run $BUILD is not a push build (.github/workflows/build.yml)"
+            echo "::error::Run $RUN_ID is not a push build (.github/workflows/build.yml)"
             exit 1
           fi
           if [[ "$branch" != "main" && "$branch" != rel/v* ]]; then
-            echo "::error::Run $BUILD built $branch, only main and rel/v* can be released"
-            exit 1
-          fi
-          if [ "$conclusion" != "success" ]; then
-            echo "::error::Run $BUILD didn't succeed (${conclusion:-still running})"
+            echo "::error::Run $RUN_ID built $branch, only main and rel/v* can be released"
             exit 1
           fi
 
+          sha=$(jq -r .head_sha <<< "$run")
+          echo "Build [$RUN_ID]($(jq -r .html_url <<< "$run")) of $branch, commit \`${sha:0:8}\`: $(jq -r .display_title <<< "$run")" >> "$GITHUB_STEP_SUMMARY"
           {
-            echo "runId=$BUILD"
-            echo "sha=$(jq -r .head_sha <<< "$run")"
+            echo "runId=$RUN_ID"
+            echo "sha=$sha"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7
@@ -93,8 +88,6 @@ jobs:
       # dotnet tool exec runs the latest nbgv without installing it.
       - name: 🏷️ Determine version
         id: version
-        env:
-          BUILD_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ steps.build.outputs.runId }}
         run: |
           dotnet tool exec nbgv -y --verbosity quiet -- get-version -f json > "$RUNNER_TEMP/version.json"
           {
@@ -102,26 +95,49 @@ jobs:
             echo "publicRelease=$(jq -r .PublicRelease "$RUNNER_TEMP/version.json")"
             echo "prereleaseVersion=$(jq -r .PrereleaseVersion "$RUNNER_TEMP/version.json")"
           } >> "$GITHUB_OUTPUT"
-          echo "Releasing **v$(jq -r .NuGetPackageVersion "$RUNNER_TEMP/version.json")** from [this build]($BUILD_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Releasing **v$(jq -r .NuGetPackageVersion "$RUNNER_TEMP/version.json")**" >> "$GITHUB_STEP_SUMMARY"
 
   release:
-    name: Release v${{ needs.version.outputs.version }}
-    needs: version
+    name: Release v${{ needs.prepare.outputs.version }}
+    needs: prepare
     runs-on: ubuntu-latest
     env:
-      BUILD_SHA: ${{ needs.version.outputs.sha }}
-    # Only for the secrets and the branch restriction: no deployment is recorded
+      BUILD_SHA: ${{ needs.prepare.outputs.sha }}
+    # For the secrets, the branch restriction and the approval: no deployment is recorded
     environment:
       name: release
       deployment: false
     permissions:
-      actions: read # Download the artifacts of the build
+      actions: write # Wait for the build, download its artifacts and cancel this run if the build fails
       contents: write
       id-token: write # NuGet trusted publishing exchanges the GitHub OIDC token for a temporary API key
     steps:
+      # The approval was requested before this job started, so it can be given while the build is still running
+      - name: ⏳ Wait for build
+        timeout-minutes: 120
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ needs.prepare.outputs.runId }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          if [ "$(jq -r .status <<< "$run")" != "completed" ]; then
+            echo "Waiting for build $RUN_ID to finish..."
+            gh run watch "$RUN_ID" --repo "$GITHUB_REPOSITORY" --interval 30 > /dev/null || true
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          fi
+
+          # Like the 'auto-release' tag, which only released a build that succeeded: nothing is released, and only the build shows the failure
+          conclusion=$(jq -r ".conclusion // empty" <<< "$run")
+          if [ "$conclusion" != "success" ]; then
+            echo "::notice::Build $RUN_ID didn't succeed ($conclusion), so nothing is released"
+            gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+            sleep 300 # The run is cancelled meanwhile
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.version.outputs.sha }}
+          ref: ${{ needs.prepare.outputs.sha }}
 
       - name: 🧰 Ensure .NET SDK
         uses: actions/setup-dotnet@v6
@@ -133,7 +149,7 @@ jobs:
         with:
           pattern: '{nuget-packages,publish-output-*}'
           path: artifacts
-          run-id: ${{ needs.version.outputs.buildRunId }}
+          run-id: ${{ needs.prepare.outputs.runId }}
           github-token: ${{ github.token }}
 
       # Trusted publishing: the API key is only valid for an hour, so it is requested right before pushing
@@ -175,10 +191,10 @@ jobs:
         with:
           images: servicewareit/dibix-http-host
           flavor: latest=false
-          labels: org.opencontainers.image.revision=${{ needs.version.outputs.sha }}
+          labels: org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
           tags: |
-            type=raw,value=${{ needs.version.outputs.version }}
-            type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'true' }}
+            type=raw,value=${{ needs.prepare.outputs.version }}
+            type=raw,value=latest,enable=${{ needs.prepare.outputs.publicRelease == 'true' }}
 
       - name: 🐋 Build and push docker image (Dibix.Http.Host)
         uses: docker/build-push-action@v7
@@ -195,10 +211,10 @@ jobs:
         with:
           images: servicewareit/dibix-worker-host
           flavor: latest=false
-          labels: org.opencontainers.image.revision=${{ needs.version.outputs.sha }}
+          labels: org.opencontainers.image.revision=${{ needs.prepare.outputs.sha }}
           tags: |
-            type=raw,value=${{ needs.version.outputs.version }}
-            type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'true' }}
+            type=raw,value=${{ needs.prepare.outputs.version }}
+            type=raw,value=latest,enable=${{ needs.prepare.outputs.publicRelease == 'true' }}
 
       - name: 🐋 Build and push docker image (Dibix.Worker.Host)
         uses: docker/build-push-action@v7
@@ -223,9 +239,9 @@ jobs:
       - name: 📝 Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.version.outputs.version }}
-          PUBLIC_RELEASE: ${{ needs.version.outputs.publicRelease }}
-          PRERELEASE_VERSION: ${{ needs.version.outputs.prereleaseVersion }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PUBLIC_RELEASE: ${{ needs.prepare.outputs.publicRelease }}
+          PRERELEASE_VERSION: ${{ needs.prepare.outputs.prereleaseVersion }}
           RELEASE_NOTES: ${{ steps.notes.outputs.result }}
         run: |
           assets=(artifacts/nuget-packages/*.nupkg artifacts/publish-output-*/*.zip)
