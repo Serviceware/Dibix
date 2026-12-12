@@ -36,6 +36,37 @@ env:
   HOST_PROJECTS: Dibix.Http.Host Dibix.Worker.Host
 
 jobs:
+  # Shows the version and the command to release the build on its own, because a job's summary only appears once the job has finished:
+  # this job finishes within seconds, so its summary appears while the build is still running
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # Nerdbank.GitVersioning needs the full history to compute the version
+
+      - name: 🧰 Ensure .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # dotnet tool exec runs the latest nbgv without installing it
+      - name: 🏷️ Determine version
+        run: |
+          version=$(dotnet tool exec nbgv -y --verbosity quiet -- get-version --variable NuGetPackageVersion)
+          {
+            echo "Version: **v$version**"
+            if [ "$GITHUB_EVENT_NAME" == "push" ]; then
+              echo
+              echo "Release this build:"
+              echo
+              echo '```'
+              echo "gh workflow run release.yml -f build=$GITHUB_RUN_ID"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
   build:
     name: ${{ matrix.operatingSystem }}
     runs-on: ${{ matrix.image }}
@@ -99,24 +130,6 @@ jobs:
           dotnet build Dibix.NoSSDT.slnx --configuration "$CONFIGURATION" \
                                          --no-restore \
                                          -bl:"artifacts/build/logs/$CONFIGURATION/Dibix.binlog"
-
-      # The release workflow releases this version, so it is stored with the build and shown in its summary
-      - name: 🏷️ Determine version
-        if: runner.os == 'Linux'
-        run: |
-          mkdir -p artifacts/version
-          dotnet msbuild src/Dibix -t:GetBuildVersion -getProperty:NuGetPackageVersion \
-                                                      -getProperty:PublicRelease \
-                                                      -getProperty:PrereleaseVersion \
-                                                      -p:Configuration="$CONFIGURATION" \
-                                                      > artifacts/version/version.json
-          {
-            echo "Version: **v$(jq -r .Properties.NuGetPackageVersion artifacts/version/version.json)**"
-            if [ "$GITHUB_EVENT_NAME" == "push" ]; then
-              echo
-              echo "Release this build: \`gh workflow run release.yml -f build=$GITHUB_RUN_ID\`"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 📈 Install ReportGenerator
         run: dotnet tool install --tool-path .tools dotnet-reportgenerator-globaltool
@@ -235,14 +248,6 @@ jobs:
         with:
           name: publish-output-${{ matrix.artifactSuffix }}
           path: artifacts/publish
-          if-no-files-found: error
-
-      - name: 💾 Upload version
-        if: runner.os == 'Linux'
-        uses: actions/upload-artifact@v7
-        with:
-          name: version
-          path: artifacts/version
           if-no-files-found: error
 
       - name: 💾 Upload NuGet packages

@@ -26,12 +26,13 @@ env:
   HOST_PROJECTS: Dibix.Http.Host Dibix.Worker.Host
 
 jobs:
-  # Checks the build and reads its version, so the release job is named after the version it releases
+  # Checks the build and computes its version, so the release job is named after the version it releases
   version:
     name: Version
     runs-on: ubuntu-latest
     permissions:
-      actions: read # Find the build and download its artifacts
+      actions: read # Check the build
+      contents: read # Check out the build's commit
     outputs:
       buildRunId: ${{ steps.build.outputs.runId }}
       sha: ${{ steps.build.outputs.sha }}
@@ -78,25 +79,30 @@ jobs:
             echo "sha=$(jq -r .head_sha <<< "$run")"
           } >> "$GITHUB_OUTPUT"
 
-      - name: 📬 Download version
-        uses: actions/download-artifact@v8
+      - uses: actions/checkout@v7
         with:
-          name: version
-          path: version
-          run-id: ${{ steps.build.outputs.runId }}
-          github-token: ${{ github.token }}
+          ref: ${{ steps.build.outputs.sha }}
+          fetch-depth: 0 # Nerdbank.GitVersioning needs the full history to compute the version
 
-      - name: 🏷️ Read version
+      - name: 🧰 Ensure .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Computed again for the commit of the build, so the release can be named after it before the build has finished.
+      # dotnet tool exec runs the latest nbgv without installing it.
+      - name: 🏷️ Determine version
         id: version
         env:
           BUILD_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ steps.build.outputs.runId }}
         run: |
+          dotnet tool exec nbgv -y --verbosity quiet -- get-version -f json > "$RUNNER_TEMP/version.json"
           {
-            echo "version=$(jq -r .Properties.NuGetPackageVersion version/version.json)"
-            echo "publicRelease=$(jq -r .Properties.PublicRelease version/version.json)"
-            echo "prereleaseVersion=$(jq -r .Properties.PrereleaseVersion version/version.json)"
+            echo "version=$(jq -r .NuGetPackageVersion "$RUNNER_TEMP/version.json")"
+            echo "publicRelease=$(jq -r .PublicRelease "$RUNNER_TEMP/version.json")"
+            echo "prereleaseVersion=$(jq -r .PrereleaseVersion "$RUNNER_TEMP/version.json")"
           } >> "$GITHUB_OUTPUT"
-          echo "Releasing **v$(jq -r .Properties.NuGetPackageVersion version/version.json)** from [this build]($BUILD_URL)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Releasing **v$(jq -r .NuGetPackageVersion "$RUNNER_TEMP/version.json")** from [this build]($BUILD_URL)" >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Release v${{ needs.version.outputs.version }}
@@ -172,7 +178,7 @@ jobs:
           labels: org.opencontainers.image.revision=${{ needs.version.outputs.sha }}
           tags: |
             type=raw,value=${{ needs.version.outputs.version }}
-            type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'True' }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'true' }}
 
       - name: 🐋 Build and push docker image (Dibix.Http.Host)
         uses: docker/build-push-action@v7
@@ -192,7 +198,7 @@ jobs:
           labels: org.opencontainers.image.revision=${{ needs.version.outputs.sha }}
           tags: |
             type=raw,value=${{ needs.version.outputs.version }}
-            type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'True' }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.publicRelease == 'true' }}
 
       - name: 🐋 Build and push docker image (Dibix.Worker.Host)
         uses: docker/build-push-action@v7
@@ -232,7 +238,7 @@ jobs:
           printf '%s' "$RELEASE_NOTES" > "$RUNNER_TEMP/release-notes.md"
 
           flags=()
-          if [ "$PUBLIC_RELEASE" != "True" ]; then
+          if [ "$PUBLIC_RELEASE" != "true" ]; then
             flags+=(--draft)
           fi
           if [ -n "$PRERELEASE_VERSION" ]; then
