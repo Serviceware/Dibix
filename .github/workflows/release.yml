@@ -1,8 +1,9 @@
 name: Release
-run-name: Release run ${{ inputs.run_id }}
+run-name: Release build #${{ inputs.run_number }}
 
 # Releases a build of main or rel/v* when started manually, which replaces tagging a build with 'auto-release'.
-# The build is given by its run ID ('Run workflow' or 'gh workflow run release.yml -f run_id=<run ID>'),
+# The build is given by its run number ('Run workflow' or 'gh workflow run release.yml -f run_number=<run number>'),
+# which, unlike the run ID, is also shown in the GitHub mobile app (e.g. 'Dibix #16'),
 # so exactly that build is released, even if newer commits were pushed meanwhile. Its summary shows the version and the command.
 # The release can be started and approved while the build is still running: the approval only needs the version, which is computed
 # from the commit, and the release then waits for the build. If the build doesn't succeed, the release cancels itself,
@@ -11,8 +12,8 @@ run-name: Release run ${{ inputs.run_id }}
 on:
   workflow_dispatch:
     inputs:
-      run_id:
-        description: Run ID of the build to release (the number in its URL)
+      run_number:
+        description: Run number of the build to release (e.g. 16 for 'Dibix #16')
         required: true
         type: string
 
@@ -47,28 +48,35 @@ jobs:
         id: build
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
+          RUN_NUMBER: ${{ inputs.run_number }}
         run: |
-          if [[ ! "$RUN_ID" =~ ^[0-9]+$ ]]; then
-            echo "::error::'$RUN_ID' is not a run ID"
+          if [[ ! "$RUN_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::error::'$RUN_NUMBER' is not a run number"
             exit 1
           fi
 
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")
+          # The API can't filter runs by number, so the build's runs are searched page by page
+          run=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?per_page=100" \
+                       --jq ".workflow_runs[] | select(.run_number == $RUN_NUMBER)")
+          if [ -z "$run" ]; then
+            echo "::error::Build #$RUN_NUMBER doesn't exist"
+            exit 1
+          fi
+          RUN_ID=$(jq -r .id <<< "$run")
           path=$(jq -r .path <<< "$run")
           event=$(jq -r .event <<< "$run")
           branch=$(jq -r .head_branch <<< "$run")
           if [ "$path" != ".github/workflows/build.yml" ] || [ "$event" != "push" ]; then
-            echo "::error::Run $RUN_ID is not a push build (.github/workflows/build.yml)"
+            echo "::error::Build #$RUN_NUMBER is not a push build (.github/workflows/build.yml)"
             exit 1
           fi
           if [[ "$branch" != "main" && "$branch" != rel/v* ]]; then
-            echo "::error::Run $RUN_ID built $branch, only main and rel/v* can be released"
+            echo "::error::Build #$RUN_NUMBER built $branch, only main and rel/v* can be released"
             exit 1
           fi
 
           sha=$(jq -r .head_sha <<< "$run")
-          echo "Build [$RUN_ID]($(jq -r .html_url <<< "$run")) of $branch, commit \`${sha:0:8}\`: $(jq -r .display_title <<< "$run")" >> "$GITHUB_STEP_SUMMARY"
+          echo "Build [#$RUN_NUMBER]($(jq -r .html_url <<< "$run")) of $branch, commit \`${sha:0:8}\`: $(jq -r .display_title <<< "$run")" >> "$GITHUB_STEP_SUMMARY"
           {
             echo "runId=$RUN_ID"
             echo "sha=$sha"
