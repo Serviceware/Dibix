@@ -258,6 +258,7 @@ jobs:
       # If a previous attempt already created the release, a rerun only uploads the assets again
       - name: 📝 Create GitHub release
         env:
+          GH_DEBUG: api # TEMP: diagnose 403 on creating the release
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
           PUBLIC_RELEASE: ${{ needs.prepare.outputs.publicRelease }}
