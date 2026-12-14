@@ -12,7 +12,7 @@ module.exports = async ({ github, context }, { sha, runUrl }) => {
   const repositoryName = `${owner}/${repo}`;
 
   const startSha = await getStartCommitSha(github, owner, repo, sha);
-  const { data: comparison } = await github.rest.repos.compareCommits({ owner, repo, basehead: `${startSha}...${sha}` });
+  const { data: comparison } = await github.rest.repos.compareCommits({ owner, repo, base: startSha, head: sha });
 
   // Rollback scenario: the released commit is older than the last release
   if (comparison.status === 'behind')
