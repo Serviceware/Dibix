@@ -237,13 +237,21 @@ jobs:
           tags: ${{ steps.docker-metadata-worker-host.outputs.tags }}
           labels: ${{ steps.docker-metadata-worker-host.outputs.labels }}
 
+      # The scripts come from the commit the release was started from, like this workflow, not from the released build,
+      # so a fix to them applies when an older build is released
+      - name: 📥 Check out release scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          path: .release-scripts
+
       - name: 📝 Generate release notes
         id: notes
         uses: actions/github-script@v9
         with:
           result-encoding: string
           script: |
-            const releaseNotes = require('./.github/scripts/release-notes.js');
+            const releaseNotes = require('./.release-scripts/.github/scripts/release-notes.js');
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             return await releaseNotes({ github, context }, { sha: process.env.BUILD_SHA, runUrl });
 
