@@ -258,7 +258,6 @@ jobs:
       # If a previous attempt already created the release, a rerun only uploads the assets again
       - name: 📝 Create GitHub release
         env:
-          GH_DEBUG: api # TEMP: diagnose 403 on creating the release
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
           PUBLIC_RELEASE: ${{ needs.prepare.outputs.publicRelease }}
@@ -285,8 +284,20 @@ jobs:
             flags+=(--latest)
           fi
 
-          gh release create "v$VERSION" --target "$BUILD_SHA" \
-                                        --title "v$VERSION" \
+          # Creating a release with a target needs workflows: write, which GITHUB_TOKEN can't get, when the target's workflow
+          # files differ from main, e.g. releasing an older build after the release workflow changed.
+          # The tag then has to be created beforehand, and the release only refers to it.
+          if tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha 2> /dev/null); then
+            if [ "$tag_sha" != "$BUILD_SHA" ]; then
+              echo "::error::Tag v$VERSION points to $tag_sha, not to the released commit $BUILD_SHA"
+              exit 1
+            fi
+            flags+=(--verify-tag)
+          else
+            flags+=(--target "$BUILD_SHA")
+          fi
+
+          gh release create "v$VERSION" --title "v$VERSION" \
                                         --notes-file "$RUNNER_TEMP/release-notes.md" \
                                         "${flags[@]}" \
                                         "${assets[@]}"
