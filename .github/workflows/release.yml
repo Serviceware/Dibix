@@ -76,7 +76,10 @@ jobs:
           fi
 
           sha=$(jq -r .head_sha <<< "$run")
-          echo "Build [#$RUN_NUMBER]($(jq -r .html_url <<< "$run")) of $branch, commit \`${sha:0:8}\`: $(jq -r .display_title <<< "$run")" >> "$GITHUB_STEP_SUMMARY"
+          # The commit subject instead of the run's display_title, which GitHub truncates.
+          # As code, so an @word in it isn't rendered as a mention.
+          subject=$(jq -r '.head_commit.message | split("\n")[0]' <<< "$run")
+          echo "Build [#$RUN_NUMBER]($(jq -r .html_url <<< "$run")) of $branch, commit \`${sha:0:8}\`: \`$subject\`" >> "$GITHUB_STEP_SUMMARY"
           {
             echo "runId=$RUN_ID"
             echo "sha=$sha"
