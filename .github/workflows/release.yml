@@ -182,6 +182,7 @@ jobs:
       - name: 📂 Extract build output for docker images
         run: |
           for project in $HOST_PROJECTS; do
+            mkdir -p "$RUNNER_TEMP/docker/$project" # unzip -d only creates the last directory, not its parents
             unzip -q -o "artifacts/publish-output-linux/$project.linux-musl-x64.self-contained.zip" -d "$RUNNER_TEMP/docker/$project"
           done
 
