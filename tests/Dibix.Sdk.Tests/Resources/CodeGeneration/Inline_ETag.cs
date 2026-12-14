@@ -20,9 +20,9 @@ namespace Dibix.Sdk.Tests.Data
     public static class TestAccessor
     {
         // ETag
-        private const string ETagCommandText = "DECLARE @etag NVARCHAR(50) = N'2af35be0'\r\n\r\nIF @ifnonematch = @etag\r\n    THROW 304000, @etag, 1\r\n\r\nSELECT [id] = @id, [etag] = @etag, [name] = N'Name'";
+        private const string ETagCommandText = "DECLARE @etag NVARCHAR(50) = N'2af35be0'\r\n\r\nSET @notmodified = IIF(@ifnonematch = @etag, @etag, NULL)\r\n\r\nIF @notmodified IS NOT NULL\r\n    RETURN\r\n\r\nSELECT [id] = @id, [etag] = @etag, [name] = N'Name'";
 
-        public static Dibix.Sdk.Tests.DomainModel.ETagContract ETag(this IDatabaseAccessorFactory databaseAccessorFactory, int id, string ifnonematch = null, Action<DatabaseAccessorOptions> configure = null)
+        public static ETagResult<Dibix.Sdk.Tests.DomainModel.ETagContract> ETag(this IDatabaseAccessorFactory databaseAccessorFactory, int id, string ifnonematch = null, Action<DatabaseAccessorOptions> configure = null)
         {
             using IDatabaseAccessor accessor = databaseAccessorFactory.Create("ETag", configure);
             ParametersVisitor @params = accessor.Parameters()
@@ -31,9 +31,10 @@ namespace Dibix.Sdk.Tests.Data
                                                     id
                                                 })
                                                 .SetString(nameof(ifnonematch), ifnonematch, size: 50)
+                                                .SetNotModified("notmodified", out IOutParameter<string> notmodifiedOutput)
                                                 .Build();
             Dibix.Sdk.Tests.DomainModel.ETagContract result = accessor.QuerySingle<Dibix.Sdk.Tests.DomainModel.ETagContract>(ETagCommandText, CommandType.Text, @params);
-            return result;
+            return ETagResult<Dibix.Sdk.Tests.DomainModel.ETagContract>.Create(result, notmodifiedOutput.Result);
         }
     }
 }

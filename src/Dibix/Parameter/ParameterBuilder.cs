@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Data;
 using System.IO;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Xml.Linq;
@@ -107,6 +108,13 @@ namespace Dibix
         IParameterBuilder IParameterBuilder.SetString(string parameterName, out IOutParameter<string> parameterValue) => this.Set(parameterName, DbType.String, out parameterValue);
         IParameterBuilder IParameterBuilder.SetString(string parameterName, string parameterValue, bool obfuscate) => this.SetStringCore(parameterName, parameterValue, size: null, obfuscate);
         IParameterBuilder IParameterBuilder.SetString(string parameterName, string parameterValue, int size, bool obfuscate) => SetStringCore(parameterName, parameterValue, size: null, obfuscate);
+        IParameterBuilder IParameterBuilder.SetNotModified(string parameterName, out IOutParameter<string> parameterValue)
+        {
+            OutParameter<string> outParameter = new OutParameter<string>();
+            parameterValue = outParameter;
+            _parameters[parameterName] = new Parameter(parameterName, DbType.String, value: null, size: null, outParameter, customInputType: default, isNotModified: true);
+            return this;
+        }
         private IParameterBuilder SetStringCore(string parameterName, string parameterValue, int? size, bool obfuscate)
         {
             if (parameterValue != null && obfuscate)
@@ -143,7 +151,7 @@ namespace Dibix
         private IParameterBuilder Set(string name, DbType type, object value, int? size = null, OutParameter outParameter = null, CustomInputType customInputType = default)
         {
             ValidateParameterLength(name, value, size);
-            _parameters[name] = new Parameter(name, type, value, size, outParameter, customInputType);
+            _parameters[name] = new Parameter(name, type, value, size, outParameter, customInputType, isNotModified: false);
             return this;
         }
 
@@ -272,6 +280,10 @@ namespace Dibix
 
             public ParametersAccessor(ICollection<Parameter> parameters) => this._parameters = parameters;
 
+            public override bool HasNotModifiedParameter => _parameters.Any(x => x.IsNotModified);
+
+            public override bool IsNotModified => _parameters.Any(x => x.IsNotModified && x.OutputParameter.HasValue);
+
             public override void VisitInputParameters(InputParameterVisitor visitParameter)
             {
                 _parameters.Each(x => visitParameter(x.Name, x.Type, x.Value, x.Size, x.OutputParameter != null, x.CustomInputType));
@@ -298,8 +310,9 @@ namespace Dibix
             public int? Size { get; }
             public OutParameter OutputParameter { get; }
             public CustomInputType CustomInputType { get; }
+            public bool IsNotModified { get; }
 
-            public Parameter(string name, DbType type, object value, int? size, OutParameter outParameter, CustomInputType customInputType)
+            public Parameter(string name, DbType type, object value, int? size, OutParameter outParameter, CustomInputType customInputType, bool isNotModified)
             {
                 Name = name;
                 Type = type;
@@ -307,11 +320,14 @@ namespace Dibix
                 Size = size;
                 OutputParameter = outParameter;
                 CustomInputType = customInputType;
+                IsNotModified = isNotModified;
             }
         }
 
         private abstract class OutParameter
         {
+            public abstract bool HasValue { get; }
+
             public abstract void ResolveValue(object value);
         }
 
@@ -319,6 +335,8 @@ namespace Dibix
         {
             private bool _isResolved;
             private T _result;
+
+            public override bool HasValue => this._isResolved && this._result != null;
 
             public T Result
             {

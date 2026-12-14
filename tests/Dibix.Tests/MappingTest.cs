@@ -29,6 +29,7 @@ namespace Dibix.Tests
             Mock<ParametersVisitor> parametersVisitor = new Mock<ParametersVisitor>(MockBehavior.Strict);
 
             connection.Protected().Setup(nameof(IDisposable.Dispose), exactParameterMatch: true, false);
+            parametersVisitor.SetupGet(x => x.IsNotModified).Returns(false);
             accessor.Protected()
                     .Setup<IEnumerable<Character>>("QueryMany", new[] { typeof(Character) }, exactParameterMatch: true, "commandText", CommandType.Text, ItExpr.Is<ParametersVisitor>(x => x == parametersVisitor.Object), new[] { typeof(Character), typeof(Name), typeof(string), typeof(Name) }, ItExpr.IsAny<Func<object[], Character>>(), "x,x,x")
                     .Returns<string, CommandType, ParametersVisitor, Type[], Func<object[], Character>, string>((_, _, _, _, map, _) => rows.Select(map));

@@ -124,7 +124,7 @@
     <Build Include="Tests\Syntax\dbx_tests_syntax_etag.sql" />
     <Build Include="Tests\Syntax\dbx_tests_syntax_etag_error.sql" />
     <Build Include="Tests\Syntax\dbx_tests_syntax_etag_error_withoutmarker.sql" />
-    <Build Include="Tests\Syntax\dbx_tests_syntax_etag_error_withoutthrow.sql" />
+    <Build Include="Tests\Syntax\dbx_tests_syntax_etag_error_withoutparameter.sql" />
     <None Include="Contracts\GenericContract.json" />
     <Build Include="Tests\Syntax\dbx_tests_syntax_multiconcreteresult.sql" />
     <Build Include="Tests\Syntax\dbx_tests_syntax_singlemultimapresult.sql" />

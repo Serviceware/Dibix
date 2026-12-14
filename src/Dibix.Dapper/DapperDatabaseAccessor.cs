@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
@@ -44,30 +45,44 @@ namespace Dibix.Dapper
         protected override IEnumerable<T> QueryMany<T>(string commandText, CommandType commandType, ParametersVisitor parameters)
         {
             DecoratedTypeMap.Adapt<T>();
-            CommandDefinition command = PrepareCommand(commandText, commandType, parameters);
-            return Connection.Query<T>(command);
+            DynamicParametersWrapper @params = CreateParameters(parameters);
+            CommandDefinition command = PrepareCommand(commandText, commandType, @params);
+            IEnumerable<T> result = Connection.Query<T>(command);
+            CompleteOutputParameters(command, @params);
+            return result;
         }
 
-        protected override Task<IEnumerable<T>> QueryManyAsync<T>(string commandText, CommandType commandType, ParametersVisitor parameters, CancellationToken cancellationToken)
+        protected override async Task<IEnumerable<T>> QueryManyAsync<T>(string commandText, CommandType commandType, ParametersVisitor parameters, CancellationToken cancellationToken)
         {
             DecoratedTypeMap.Adapt<T>();
-            CommandDefinition command = PrepareCommand(commandText, commandType, parameters, cancellationToken);
-            return Connection.QueryAsync<T>(command);
+            DynamicParametersWrapper @params = CreateParameters(parameters);
+            CommandDefinition command = PrepareCommand(commandText, commandType, @params, cancellationToken);
+            IEnumerable<T> result = await Connection.QueryAsync<T>(command).ConfigureAwait(false);
+            CompleteOutputParameters(command, @params);
+            return result;
         }
 
         protected override IEnumerable<TReturn> QueryMany<TReturn>(string commandText, CommandType commandType, ParametersVisitor parameters, Type[] types, Func<object[], TReturn> map, string splitOn)
         {
             DecoratedTypeMap.Adapt(types);
-            object @params = CollectParameters(parameters);
+            DynamicParametersWrapper @params = CreateParameters(parameters);
+
+            if (parameters.HasNotModifiedParameter)
+                return QueryManyWithOptionalResultSet(commandText, commandType, @params, types, map, splitOn);
+
             return Connection.Query(commandText, types, map, @params, Options.DefaultTransaction, CollectBufferResultsValue(), splitOn, Options.DefaultCommandTimeout, commandType);
         }
 
-        protected override Task<IEnumerable<TReturn>> QueryManyAsync<TReturn>(string commandText, CommandType commandType, ParametersVisitor parameters, Type[] types, Func<object[], TReturn> map, string splitOn, CancellationToken cancellationToken)
+        protected override async Task<IEnumerable<TReturn>> QueryManyAsync<TReturn>(string commandText, CommandType commandType, ParametersVisitor parameters, Type[] types, Func<object[], TReturn> map, string splitOn, CancellationToken cancellationToken)
         {
             DecoratedTypeMap.Adapt(types);
             // NOTE: Apparently there is no overload in Dapper that either accepts CancellationToken or CommandDefinition and Type[]
-            object @params = CollectParameters(parameters);
-            return Connection.QueryAsync(commandText, types, map, @params, Options.DefaultTransaction, CollectBufferResultsValue(), splitOn, Options.DefaultCommandTimeout, commandType);
+            DynamicParametersWrapper @params = CreateParameters(parameters);
+
+            if (parameters.HasNotModifiedParameter)
+                return await QueryManyWithOptionalResultSetAsync(commandText, commandType, @params, types, map, splitOn, cancellationToken).ConfigureAwait(false);
+
+            return await Connection.QueryAsync(commandText, types, map, @params, Options.DefaultTransaction, CollectBufferResultsValue(), splitOn, Options.DefaultCommandTimeout, commandType).ConfigureAwait(false);
         }
 
         protected override IMultipleResultReader QueryMultiple(string commandText, CommandType commandType, ParametersVisitor parameters)
@@ -86,13 +101,7 @@ namespace Dibix.Dapper
 
         protected override IEnumerable<TReturn> Parse<TReturn>(IDataReader reader) => reader.Parse<TReturn>();
 
-        protected CommandDefinition PrepareCommand(string commandText, CommandType commandType, ParametersVisitor parameters, CancellationToken cancellationToken = default)
-        {
-            CommandFlags flags = CollectCommandFlags();
-            object @params = CollectParameters(parameters);
-            CommandDefinition commandDefinition = new CommandDefinition(commandText, @params, Options.DefaultTransaction, Options.DefaultCommandTimeout, commandType, flags, cancellationToken: cancellationToken);
-            return commandDefinition;
-        }
+        protected CommandDefinition PrepareCommand(string commandText, CommandType commandType, ParametersVisitor parameters, CancellationToken cancellationToken = default) => PrepareCommand(commandText, commandType, CreateParameters(parameters), cancellationToken);
 
         protected override void DisposeConnection()
         {
@@ -104,7 +113,18 @@ namespace Dibix.Dapper
         #endregion
 
         #region Protected Methods
-        protected object CollectParameters(ParametersVisitor parametersVisitor)
+        protected object CollectParameters(ParametersVisitor parametersVisitor) => CreateParameters(parametersVisitor);
+        #endregion
+
+        #region Private Methods
+        private CommandDefinition PrepareCommand(string commandText, CommandType commandType, DynamicParametersWrapper @params, CancellationToken cancellationToken = default)
+        {
+            CommandFlags flags = CollectCommandFlags();
+            CommandDefinition commandDefinition = new CommandDefinition(commandText, @params, Options.DefaultTransaction, Options.DefaultCommandTimeout, commandType, flags, cancellationToken: cancellationToken);
+            return commandDefinition;
+        }
+
+        private DynamicParametersWrapper CreateParameters(ParametersVisitor parametersVisitor)
         {
             Guard.IsNotNull(parametersVisitor, nameof(parametersVisitor));
             DynamicParameters @params = new DynamicParameters();
@@ -112,9 +132,7 @@ namespace Dibix.Dapper
             parametersVisitor.VisitInputParameters(parameterCollector.VisitInputParameter);
             return new DynamicParametersWrapper(@params, parametersVisitor);
         }
-        #endregion
 
-        #region Private Methods
         private CommandFlags CollectCommandFlags()
         {
             CommandFlags flags = CollectBufferResultsValue() ? CommandFlags.Buffered : CommandFlags.None;
@@ -122,6 +140,116 @@ namespace Dibix.Dapper
         }
 
         private bool CollectBufferResultsValue() => Options.BufferResult ?? BufferResults;
+
+        // Dapper does not read back output parameters, if the statement returns no result set (https://github.com/DapperLib/Dapper/issues/1244).
+        // This happens, if a statement reports 'Not Modified' via its '/* @NotModified */' output parameter and skips the result using RETURN.
+        // Fixed by https://github.com/DapperLib/Dapper/pull/2277, which is not released yet. Remove this, once it is (https://github.com/Serviceware/Dibix/issues/254).
+        private static void CompleteOutputParameters(CommandDefinition command, DynamicParametersWrapper @params)
+        {
+            if (command.Buffered)
+                @params.EnsureCompleted();
+        }
+
+        // Dapper's multi-map throws 'No columns were selected', if the statement returns no result set (https://github.com/DapperLib/Dapper/issues/1483).
+        // A statement with a '/* @NotModified */' output parameter skips its result using RETURN, if the client's representation is still current.
+        // Therefore, the reader is inspected first and the rows are only multi-mapped, if a result set exists.
+        private IEnumerable<TReturn> QueryManyWithOptionalResultSet<TReturn>(string commandText, CommandType commandType, DynamicParametersWrapper @params, Type[] types, Func<object[], TReturn> map, string splitOn)
+        {
+            ICollection<TReturn> result = new List<TReturn>();
+            CommandDefinition command = PrepareCommand(commandText, commandType, @params);
+            using (IDataReader reader = Connection.ExecuteReader(command))
+            {
+                if (reader.FieldCount > 0)
+                {
+                    Func<IDataReader, object>[] rowParsers = CreateRowParsers(reader, types, splitOn);
+                    while (reader.Read())
+                    {
+                        object[] row = ParseRow(reader, rowParsers);
+                        result.Add(map(row));
+                    }
+
+                    while (reader.NextResult()) { }
+                }
+            }
+
+            // Output parameters are populated, after the reader is closed
+            @params.EnsureCompleted();
+            return result;
+        }
+
+        private async Task<IEnumerable<TReturn>> QueryManyWithOptionalResultSetAsync<TReturn>(string commandText, CommandType commandType, DynamicParametersWrapper @params, Type[] types, Func<object[], TReturn> map, string splitOn, CancellationToken cancellationToken)
+        {
+            ICollection<TReturn> result = new List<TReturn>();
+            CommandDefinition command = PrepareCommand(commandText, commandType, @params, cancellationToken);
+            using (DbDataReader reader = await Connection.ExecuteReaderAsync(command).ConfigureAwait(false))
+            {
+                if (reader.FieldCount > 0)
+                {
+                    Func<IDataReader, object>[] rowParsers = CreateRowParsers(reader, types, splitOn);
+                    while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+                    {
+                        object[] row = ParseRow(reader, rowParsers);
+                        result.Add(map(row));
+                    }
+
+                    while (await reader.NextResultAsync(cancellationToken).ConfigureAwait(false)) { }
+                }
+            }
+
+            // Output parameters are populated, after the reader is closed
+            @params.EnsureCompleted();
+            return result;
+        }
+
+        // Port of Dapper's SqlMapper.GenerateDeserializers for typed multi-map segments:
+        // The columns are split from right to left at the last column matching the respective splitOn name.
+        private static Func<IDataReader, object>[] CreateRowParsers(IDataReader reader, Type[] types, string splitOn)
+        {
+            string[] splitOnNames = splitOn.Split(',').Select(x => x.Trim()).ToArray();
+            int splitOnIndex = splitOnNames.Length - 1;
+            int endIndex = reader.FieldCount;
+            Func<IDataReader, object>[] rowParsers = new Func<IDataReader, object>[types.Length];
+
+            for (int i = types.Length - 1; i >= 0; i--)
+            {
+                int startIndex = 0;
+                if (i > 0)
+                {
+                    startIndex = GetNextSplit(reader, endIndex, splitOnNames[splitOnIndex]);
+                    if (splitOnIndex > 0)
+                        splitOnIndex--;
+                }
+
+                rowParsers[i] = reader.GetRowParser(types[i], startIndex, endIndex - startIndex, returnNullIfFirstMissing: i > 0);
+                endIndex = startIndex;
+            }
+
+            return rowParsers;
+        }
+
+        // Port of Dapper's SqlMapper.GetNextSplit
+        private static int GetNextSplit(IDataReader reader, int startIndex, string splitOn)
+        {
+            if (splitOn == "*")
+                return startIndex - 1;
+
+            for (int i = startIndex - 1; i > 0; i--)
+            {
+                if (String.Equals(splitOn, reader.GetName(i), StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+
+            throw new ArgumentException($"Multi-map error: splitOn column '{splitOn}' was not found - please ensure your splitOn parameter is set and in the correct order", nameof(splitOn));
+        }
+
+        private static object[] ParseRow(IDataReader reader, IReadOnlyList<Func<IDataReader, object>> rowParsers)
+        {
+            object[] row = new object[rowParsers.Count];
+            for (int i = 0; i < rowParsers.Count; i++)
+                row[i] = rowParsers[i](reader);
+
+            return row;
+        }
 
         private static void ConfigureDapper()
         {
@@ -138,6 +266,7 @@ namespace Dibix.Dapper
             private readonly SqlMapper.IParameterLookup _parameterLookup;
             private readonly SqlMapper.IParameterCallbacks _parameterCallbacks;
             private readonly ParametersVisitor _parametersVisitor;
+            private bool _isCompleted;
 
             object SqlMapper.IParameterLookup.this[string name] => _parameterLookup[name];
 
@@ -152,10 +281,16 @@ namespace Dibix.Dapper
 
             void SqlMapper.IDynamicParameters.AddParameters(IDbCommand command, SqlMapper.Identity identity) => _dynamicParameters.AddParameters(command, identity);
 
-            void SqlMapper.IParameterCallbacks.OnCompleted()
+            void SqlMapper.IParameterCallbacks.OnCompleted() => EnsureCompleted();
+
+            public void EnsureCompleted()
             {
+                if (_isCompleted)
+                    return;
+
                 _parametersVisitor.VisitOutputParameters(_impl.Get<object>);
                 _parameterCallbacks.OnCompleted();
+                _isCompleted = true;
             }
         }
 

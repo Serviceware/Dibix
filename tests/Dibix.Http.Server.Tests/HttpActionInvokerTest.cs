@@ -48,7 +48,7 @@ CommandText: <Inline>", requestException.Message, extension: "txt");
         private static void Invoke_DDL_WithHttpServerError_IsMappedToHttpStatusCode_Target(IDatabaseAccessorFactory databaseAccessorFactory) => throw DatabaseAccessExceptionFactory.CreateException(errorInfoNumber: 504000, errorMessage: "Too late");
 
         [TestMethod]
-        public async Task Invoke_DDL_WithNotModified_ReturnsNotModifiedResponseWithoutBody()
+        public async Task Invoke_WithNotModifiedETagResult_ReturnsNotModifiedResponseWithoutBody()
         {
             HttpRequestMessage request = new HttpRequestMessage();
 
@@ -61,7 +61,23 @@ CommandText: <Inline>", requestException.Message, extension: "txt");
             Assert.IsTrue(response.Headers.Vary.Contains("Authorization"), "Vary: Authorization");
             Assert.IsEmpty(await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
         }
-        private static void Invoke_DDL_WithNotModified_ReturnsNotModifiedResponseWithoutBody_Target(IDatabaseAccessorFactory databaseAccessorFactory) => throw DatabaseAccessExceptionFactory.CreateException(errorInfoNumber: 304000, errorMessage: "2af35be0");
+        private static ETagResult<ETagContract> Invoke_WithNotModifiedETagResult_ReturnsNotModifiedResponseWithoutBody_Target(IDatabaseAccessorFactory databaseAccessorFactory) => ETagResult<ETagContract>.Create(value: null!, notModifiedETag: "2af35be0");
+
+        [TestMethod]
+        public async Task Invoke_WithModifiedETagResult_ReturnsOkWithETag()
+        {
+            HttpRequestMessage request = new HttpRequestMessage();
+            request.SetConfiguration(new HttpConfiguration());
+
+            object result = await CompileAndExecute(request).ConfigureAwait(false);
+
+            HttpResponseMessage response = AssertIsType<HttpResponseMessage>(result);
+            Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
+            Assert.AreEqual("\"2af35be0\"", response.Headers.ETag?.ToString());
+            ObjectContent content = AssertIsType<ObjectContent>(response.Content);
+            Assert.IsInstanceOfType<ETagContract>(content.Value);
+        }
+        private static ETagResult<ETagContract> Invoke_WithModifiedETagResult_ReturnsOkWithETag_Target(IDatabaseAccessorFactory databaseAccessorFactory) => ETagResult<ETagContract>.Create(new ETagContract { Id = 1, ETag = "2af35be0" }, notModifiedETag: null);
 
         [TestMethod]
         public async Task Invoke_WithETagProvider_ReturnsOkWithETag()

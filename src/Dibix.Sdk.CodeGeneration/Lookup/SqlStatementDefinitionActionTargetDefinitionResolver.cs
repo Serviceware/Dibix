@@ -120,7 +120,7 @@ namespace Dibix.Sdk.CodeGeneration
 
         private static void CollectNotModifiedResponse(ActionDefinition actionDefinition, SqlStatementDefinition definition)
         {
-            if (definition.NotModifiedResponse == null)
+            if (definition.NotModifiedParameter == null)
                 return;
 
             if (actionDefinition.Responses.TryGetValue(HttpStatusCode.OK, out ActionResponse okResponse))

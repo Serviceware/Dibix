@@ -1045,7 +1045,9 @@ The error code of the THROW statement is used to indicate the HTTP status code (
 #### 304 Not Modified (conditional requests)
 A `GET` endpoint can let clients revalidate a cached response using `If-None-Match`, so an unchanged resource is answered with [304 Not Modified](https://httpstatuses.com/304) without running the expensive part of the procedure.
 
-The procedure receives the client's token through `REQUEST.IfNoneMatch`, compares it with the current version, and short-circuits using `THROW 304000` with the current token as message. Otherwise it returns the result, whose contract is marked with `$containsEtag`. Both paths supply the token as a raw `string`, produced by the statement. Quoting it as an entity tag (`"..."`) is done by the framework.
+The procedure receives the client's token through `REQUEST.IfNoneMatch` and compares it with the current version. If it matches, the procedure assigns the current token to a string `OUTPUT` parameter marked with `/* @NotModified */` and returns without a result. Otherwise it leaves the parameter `NULL` and returns the result, whose contract is marked with `$containsEtag`. Both paths supply the token as a raw `string`, produced by the statement. Quoting it as an entity tag (`"..."`) is done by the framework.
+
+No exception is involved, so a `304` is neither reported as an error by the SQL client instrumentation nor counted as an exception.
 
 ##### Contracts\Order.json
 ```json
@@ -1062,13 +1064,19 @@ The procedure receives the client's token through `REQUEST.IfNoneMatch`, compare
 ```sql
 -- @Name GetOrder
 -- @Return ClrTypes:Order Mode:Single
-CREATE PROCEDURE [dbo].[getorder] @id INT, @ifnonematch NVARCHAR(50) = NULL
+CREATE PROCEDURE [dbo].[getorder]
+                       @id INT
+  ,                    @ifnonematch NVARCHAR(50) = NULL
+  , /* @NotModified */ @notmodified NVARCHAR(50) = NULL OUTPUT
 AS
     -- [version] is an INT, that is incremented on every update of the order
     DECLARE @etag NVARCHAR(50) = (SELECT CAST([version] AS NVARCHAR(50)) FROM [dbo].[order] WHERE [id] = @id)
 
-    IF @ifnonematch = @etag
-        THROW 304000, @etag, 1
+    -- Assigned in all code paths, otherwise SR0013 is reported
+    SET @notmodified = IIF(@ifnonematch = @etag, @etag, NULL)
+
+    IF @notmodified IS NOT NULL
+        RETURN 0
 
     -- Expensive query, only reached when the client's token is stale or absent
     SELECT [id] = [o].[id], [etag] = @etag, [customer] = [o].[customer]
@@ -1106,10 +1114,21 @@ Cache-Control: no-cache
 Vary: Authorization
 ```
 
+##### Generated accessor
+The marker parameter is not exposed as a method parameter. Instead, the accessor returns an `ETagResult<T>`, that holds either the result (`Value`) or, if `IsNotModified` is `true`, the token of the client's representation (`ETag`). Accessing `Value` of a *Not Modified* result throws. Accessors of procedures without a `@NotModified` parameter are unchanged.
+```csharp
+ETagResult<Order> result = databaseAccessorFactory.GetOrder(id: 42, ifnonematch: "17");
+if (result.IsNotModified)
+    return;
+
+Order order = result.Value;
+```
+
 Remarks:
 - The `304` is not treated as an error: it is neither logged nor answered with problem details, and it has no body.
-- The error code must be `000`, since the message carries the token.
-- The build fails if a `THROW 304000` statement does not return a single result marked with `$containsEtag`, or if a contract marked with `$containsEtag` is not returned by a procedure that throws `304000`. Running the full query just to discard it is what this feature avoids.
+- The marker is checked before the cardinality of the result (`Mode:Single` or `Mode:SingleOrDefault`) is validated. A procedure, that leaves the marker `NULL` and returns no rows, still behaves as before.
+- Embedded (DML) procedures are executed as an inline batch, which does not support `RETURN` with a value. Use a bare `RETURN` there, which is accepted by `DBX003` for embedded procedures.
+- The build fails, if the `@NotModified` parameter is not a string `OUTPUT` parameter, if more than one parameter is marked, if it is combined with `@Unbuffered`, if the procedure does not return a single result marked with `$containsEtag`, or if a contract marked with `$containsEtag` is not returned by a procedure with a `@NotModified` parameter. Running the full query just to discard it is what this feature avoids.
 - `ETag` is exposed to cross-origin clients via CORS in the Dibix Http Host.
 - The OpenAPI document describes the `If-None-Match` request header, the `ETag` response header and the `304` response.
 

@@ -7,6 +7,11 @@ namespace Dibix
     {
         internal static T Single<T>(this IEnumerable<T> result, string commandText, CommandType commandType, ParametersVisitor parameters, bool defaultIfEmpty, bool collectTSqlDebugStatement, bool dumpParameters)
         {
+            // The statement returned without a result, because it reported 'Not Modified' via its '/* @NotModified */' output parameter.
+            // The cardinality is therefore not validated and the generated accessor returns the ETag instead of the result.
+            if (parameters.IsNotModified)
+                return default;
+
             using IEnumerator<T> enumerator = result.GetEnumerator();
 
             T current;

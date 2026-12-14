@@ -42,14 +42,14 @@ namespace Dibix.Http.Host.Tests
         internal static partial object InvokeEndpoint_WithStaleIfNoneMatch_ReturnsOkWithNewETag_Endpoint(IDatabaseAccessorFactory databaseAccessorFactory) => new ETagContract { Id = 1, ETag = ETag, Name = "Name" };
 
         [TestMethod]
-        [Endpoint(ActionName = "MatchingRevalidation", Anonymous = true)]
-        public async Task InvokeEndpoint_WithMatchingIfNoneMatch_ProducedByThrow_ReturnsNotModifiedWithoutBodyAndLogging()
+        [Endpoint(ActionName = "MatchingRevalidation", Anonymous = true, ReturnsResult = true)]
+        public async Task InvokeEndpoint_WithMatchingIfNoneMatch_ReportedByNotModifiedParameter_ReturnsNotModifiedWithoutBodyAndLogging()
         {
             TestApplicationFactory app = TestApplicationFactory.Instance;
             HttpClient client = app.CreateClient();
             client.DefaultRequestHeaders.TryAddWithoutValidation("If-None-Match", $"\"{ETag}\"");
 
-            HttpResponseMessage responseMessage = await client.ETagTests_InvokeEndpoint_WithMatchingIfNoneMatch_ProducedByThrow_ReturnsNotModifiedWithoutBodyAndLogging_Endpoint().ConfigureAwait(false);
+            HttpResponseMessage responseMessage = await client.ETagTests_InvokeEndpoint_WithMatchingIfNoneMatch_ReportedByNotModifiedParameter_ReturnsNotModifiedWithoutBodyAndLogging_Endpoint().ConfigureAwait(false);
 
             Assert.AreEqual(HttpStatusCode.NotModified, responseMessage.StatusCode);
             Assert.AreEqual($"\"{ETag}\"", responseMessage.Headers.ETag?.ToString());
@@ -58,10 +58,23 @@ namespace Dibix.Http.Host.Tests
             Assert.IsEmpty(await responseMessage.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
             Assert.IsFalse(app.Logs.ExceptionHandlerMiddlewareMessages.Any(x => x.Contains(ETag)));
         }
-        internal static partial void InvokeEndpoint_WithMatchingIfNoneMatch_ProducedByThrow_ReturnsNotModifiedWithoutBodyAndLogging_Endpoint(IDatabaseAccessorFactory databaseAccessorFactory)
+        // Mirrors a generated accessor of a statement with a '/* @NotModified */' parameter, that skips its result using RETURN
+        internal static partial object InvokeEndpoint_WithMatchingIfNoneMatch_ReportedByNotModifiedParameter_ReturnsNotModifiedWithoutBodyAndLogging_Endpoint(IDatabaseAccessorFactory databaseAccessorFactory)
         {
+            const string commandText = $"""
+                                        SET @notmodified = N'{ETag}'
+
+                                        IF @notmodified IS NOT NULL
+                                            RETURN
+
+                                        SELECT [id] = 1, [etag] = N'{ETag}', [name] = N'Name'
+                                        """;
             using IDatabaseAccessor accessor = databaseAccessorFactory.Create();
-            accessor.Execute($"THROW 304000, N'{ETag}', 1", CommandType.Text, ParametersVisitor.Empty);
+            ParametersVisitor @params = accessor.Parameters()
+                                                .SetNotModified("notmodified", out IOutParameter<string> notmodifiedOutput)
+                                                .Build();
+            ETagContract result = accessor.QuerySingle<ETagContract>(commandText, CommandType.Text, @params);
+            return ETagResult<ETagContract>.Create(result, notmodifiedOutput.Result);
         }
 
         [TestMethod]

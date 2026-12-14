@@ -329,7 +329,7 @@ namespace Dibix.Sdk.Tests.CodeGeneration
                 {
                     @"Tests\Syntax\dbx_tests_syntax_etag_error.sql"
                   , @"Tests\Syntax\dbx_tests_syntax_etag_error_withoutmarker.sql"
-                  , @"Tests\Syntax\dbx_tests_syntax_etag_error_withoutthrow.sql"
+                  , @"Tests\Syntax\dbx_tests_syntax_etag_error_withoutparameter.sql"
                 }
               , contracts: [@"Contracts\ETagContractError.json"]
             ).ConfigureAwait(false);
@@ -343,7 +343,6 @@ namespace Dibix.Sdk.Tests.CodeGeneration
                 sources: [@"Tests\Syntax\dbx_tests_syntax_etag.sql"]
               , contracts: [@"Contracts\ETagContract.json"]
               , endpoints: [@"Endpoints\ETagEndpoint.json"]
-              , isEmbedded: false
               , outputKind: AssertOutputKind.OpenApi
             ).ConfigureAwait(false);
         }

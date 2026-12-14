@@ -134,6 +134,10 @@ namespace Dibix.Sdk.CodeGeneration
 
         private static string DetermineReturnTypeName(SqlStatementDefinition definition, string resultTypeName, CodeGenerationContext context)
         {
+            // The result, or the ETag of the client's representation, if the statement reports 'Not Modified' via its '/* @NotModified */' output parameter
+            if (definition.NotModifiedParameter != null)
+                resultTypeName = $"ETagResult<{resultTypeName}>";
+
             if (!definition.Async)
                 return resultTypeName;
 
@@ -174,7 +178,7 @@ namespace Dibix.Sdk.CodeGeneration
 
             WriteOutputParameterAssignment(writer, definition);
 
-            WriteReturn(writer, definition, resultVariableName);
+            WriteReturn(writer, definition, resultTypeName, resultVariableName);
 
             return writer.ToString();
         }
@@ -232,7 +236,7 @@ namespace Dibix.Sdk.CodeGeneration
 
         private static void WriteParameters(StringWriter writer, SqlStatementDefinition definition, CodeGenerationContext context)
         {
-            if (!definition.Parameters.Any())
+            if (!HasParameters(definition))
                 return;
 
             writer.WriteLine()
@@ -306,6 +310,13 @@ namespace Dibix.Sdk.CodeGeneration
 
                     writer.WriteLineRaw(")");
                 }
+            }
+
+            // Not exposed as a method parameter, therefore the name is written as a literal instead of using nameof
+            if (definition.NotModifiedParameter != null)
+            {
+                string parameterName = definition.NotModifiedParameter.Name;
+                writer.WriteLine($".SetNotModified(\"{parameterName}\", out IOutParameter<string> {parameterName}Output)");
             }
 
             writer.Write(".Build();")
@@ -527,7 +538,7 @@ namespace Dibix.Sdk.CodeGeneration
 
             parameters.Add($"{definition.DefinitionName}{ConstantSuffix}");
             parameters.Add($"{nameof(CommandType)}.{definition.Statement.CommandType}");
-            parameters.Add(definition.Parameters.Any() ? "@params" : "ParametersVisitor.Empty");
+            parameters.Add(HasParameters(definition) ? "@params" : "ParametersVisitor.Empty");
 
             if (singleResult != null)
                 AppendMultiMapParameters(singleResult, parameters, context);
@@ -579,14 +590,17 @@ namespace Dibix.Sdk.CodeGeneration
             }
         }
 
-        private static void WriteReturn(StringWriter writer, SqlStatementDefinition definition, string variableName)
+        private static void WriteReturn(StringWriter writer, SqlStatementDefinition definition, string resultTypeName, string variableName)
         {
-            if (definition.Results.Any())
-            {
-                writer.WriteLine()
-                      .Write($"return {variableName};");
-            }
+            if (!definition.Results.Any())
+                return;
+
+            writer.WriteLine()
+                  .Write("return ")
+                  .Write(definition.NotModifiedParameter != null ? $"ETagResult<{resultTypeName}>.Create({variableName}, {definition.NotModifiedParameter.Name}Output.Result);" : $"{variableName};");
         }
+
+        private static bool HasParameters(SqlStatementDefinition definition) => definition.Parameters.Any() || definition.NotModifiedParameter != null;
 
         private static string GetExecutorMethodName(SqlStatementDefinition definition, SqlQueryResult singleResult)
         {

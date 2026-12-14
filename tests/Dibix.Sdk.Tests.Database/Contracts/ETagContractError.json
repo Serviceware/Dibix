@@ -15,7 +15,7 @@
     },
     "ETag": "string"
   },
-  "ETagContractWithoutThrow": {
+  "ETagContractWithoutParameter": {
     "$containsEtag": true,
     "Id": {
       "type": "int32",

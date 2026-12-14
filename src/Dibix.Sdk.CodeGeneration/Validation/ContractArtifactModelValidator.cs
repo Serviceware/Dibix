@@ -85,9 +85,9 @@ namespace Dibix.Sdk.CodeGeneration
             if (objectSchema.ContainsETag == null)
                 return;
 
-            if (!objectContractDefinition.NotModifiedResponseFound)
+            if (!objectContractDefinition.NotModifiedParameterFound)
             {
-                _logger.LogError($"Contract '{objectSchema.FullName}' has '$containsEtag' set to true, but the contract is not returned by a statement that short-circuits using 'THROW 304000, @etag, 1'", objectSchema.ContainsETag.Value);
+                _logger.LogError($"Contract '{objectSchema.FullName}' has '$containsEtag' set to true, but the contract is not returned by a statement with a '@NotModified' parameter", objectSchema.ContainsETag.Value);
             }
 
             if (!objectSchema.Properties.Any(IsValidETagProperty))
@@ -105,7 +105,7 @@ namespace Dibix.Sdk.CodeGeneration
                 if (statement.ResultType is SchemaTypeReference schemaTypeReference && _schemaRegistry.GetSchema(schemaTypeReference) is ObjectSchema objectSchema && schemaPropertyMap.TryGetValue(objectSchema, out ObjectContractDefinition objectContractDefinition))
                 {
                     objectContractDefinition.JsonFileResultFound = statement.IsJsonFileResult != null;
-                    objectContractDefinition.NotModifiedResponseFound |= statement.NotModifiedResponse != null;
+                    objectContractDefinition.NotModifiedParameterFound |= statement.NotModifiedParameter != null;
                 }
 
                 for (int i = 0; i < statement.Results.Count; i++)
@@ -405,7 +405,7 @@ namespace Dibix.Sdk.CodeGeneration
             public ObjectSchema Schema { get; }
             public ICollection<ObjectSchemaProperty> Properties { get; }
             public bool JsonFileResultFound { get; set; }
-            public bool NotModifiedResponseFound { get; set; }
+            public bool NotModifiedParameterFound { get; set; }
 
             public ObjectContractDefinition(ObjectSchema schema)
             {

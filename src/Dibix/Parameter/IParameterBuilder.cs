@@ -58,6 +58,7 @@ namespace Dibix
         IParameterBuilder SetString(string parameterName, out IOutParameter<string> parameterValue);
         IParameterBuilder SetString(string parameterName, string parameterValue, bool obfuscate);
         IParameterBuilder SetString(string parameterName, string parameterValue, int size, bool obfuscate);
+        IParameterBuilder SetNotModified(string parameterName, out IOutParameter<string> parameterValue);
 
         IParameterBuilder SetBytes(string parameterName, byte[] parameterValue);
         IParameterBuilder SetXml(string parameterName, XElement parameterValue);

@@ -50,6 +50,7 @@ namespace Dibix.Sdk.CodeGeneration
             CollectResults(node, definition, markup, relativeNamespace);
             CollectResultType(definition, relativeNamespace, markup);
             CollectErrorResponses(statements, definition);
+            ValidateNotModifiedParameter(definition);
             CollectBody(statements, definition);
 
             SetDefinition(definition);
@@ -83,6 +84,10 @@ namespace Dibix.Sdk.CodeGeneration
             CollectParameterObfuscate(parameter, markup);
             CollectParameterDefault(node, parameter);
 
+            // The marker is consumed by the generated accessor and therefore not exposed as a parameter
+            if (CollectNotModifiedParameter(parameter, markup, definition))
+                return;
+
             definition.Parameters.Add(parameter);
         }
 
@@ -103,6 +108,27 @@ namespace Dibix.Sdk.CodeGeneration
                 return;
 
             target.DefaultValue = SqlValueReferenceParser.Parse(parameter.Value, target.Type, Source, SchemaRegistry, Logger);
+        }
+
+        private bool CollectNotModifiedParameter(SqlQueryParameter parameter, ISqlMarkupDeclaration markup, SqlStatementDefinition definition)
+        {
+            if (!markup.TryGetSingleElement(SqlMarkupKey.NotModified, Source, Logger, out ISqlElement notModifiedElement))
+            {
+                return false;
+            }
+
+            if (definition.NotModifiedParameter != null)
+            {
+                Logger.LogError($"Only one parameter can be marked with '@{SqlMarkupKey.NotModified}'", notModifiedElement.Location);
+                return true;
+            }
+
+            // A non-NULL value means 'Not Modified' and is the ETag of the client's representation, which is still current
+            if (!parameter.IsOutput || parameter.Type is not PrimitiveTypeReference { Type: PrimitiveType.String })
+                Logger.LogError($"The '@{SqlMarkupKey.NotModified}' parameter '@{parameter.Name}' must be a string OUTPUT parameter", notModifiedElement.Location);
+
+            definition.NotModifiedParameter = new SqlNotModifiedParameter(parameter.Name, notModifiedElement.Location);
+            return true;
         }
 
         private TypeReference DetermineResultType(SqlStatementDefinition definition, string relativeNamespace, ISqlMarkupDeclaration markup, ref bool generateResultClass)
@@ -174,27 +200,29 @@ namespace Dibix.Sdk.CodeGeneration
             ValidateJsonFileResult(definition);
         }
 
-        private void CollectErrorResponses(TSqlFragment body, SqlStatementDefinition definition)
+        private static void CollectErrorResponses(TSqlFragment body, SqlStatementDefinition definition)
         {
-            ThrowVisitor visitor = new ThrowVisitor(definition.Location.Source, definition.Parameters, Logger);
+            ThrowVisitor visitor = new ThrowVisitor(definition.Location.Source, definition.Parameters);
             body.Accept(visitor);
 
             definition.ErrorResponses.AddRange(visitor.ErrorResponses);
-            definition.NotModifiedResponse = visitor.NotModifiedResponse;
-
-            ValidateNotModifiedResponse(definition);
         }
 
-        private void ValidateNotModifiedResponse(SqlStatementDefinition definition)
+        private void ValidateNotModifiedParameter(SqlStatementDefinition definition)
         {
-            if (definition.NotModifiedResponse == null)
+            SqlNotModifiedParameter parameter = definition.NotModifiedParameter;
+            if (parameter == null)
                 return;
 
-            // The 304 path (THROW message) and the 200 path (ETag property of the result) must both supply the token
+            // Output parameters are only available after the reader is closed, but the marker must be checked before the result is materialized
+            if (definition.Unbuffered)
+                Logger.LogError($"The '@{SqlMarkupKey.NotModified}' parameter '@{parameter.Name}' cannot be used together with '@{SqlMarkupKey.Unbuffered}'", parameter.Location);
+
+            // The 304 path (marker parameter) and the 200 path (ETag property of the result) must both supply the token
             if (definition.ResultType is SchemaTypeReference { IsEnumerable: false } schemaTypeReference && SchemaRegistry.GetSchema(schemaTypeReference) is ObjectSchema { ContainsETag: not null })
                 return;
 
-            Logger.LogError("When using 'THROW 304000', the statement should return a single result, whose contract has the '$containsEtag' property set to true", definition.NotModifiedResponse.Value);
+            Logger.LogError($"When using a '@{SqlMarkupKey.NotModified}' parameter, the statement should return a single result, whose contract has the '$containsEtag' property set to true", parameter.Location);
         }
 
         private void CollectBody(StatementList statementList, SqlStatementDefinition definition)
@@ -232,15 +260,12 @@ namespace Dibix.Sdk.CodeGeneration
             private readonly IDictionary<ErrorResponseKey, ErrorResponse> _errorResponses = new Dictionary<ErrorResponseKey, ErrorResponse>();
             private readonly IDictionary<string, string> _variableValues = new Dictionary<string, string>();
             private readonly HashSet<string> _parameters;
-            private readonly ILogger _logger;
 
             public ICollection<ErrorResponse> ErrorResponses => _errorResponses.Values;
-            public SourceLocation? NotModifiedResponse { get; private set; }
 
-            public ThrowVisitor(string source, IEnumerable<SqlQueryParameter> parameters, ILogger logger)
+            public ThrowVisitor(string source, IEnumerable<SqlQueryParameter> parameters)
             {
                 _source = source;
-                _logger = logger;
                 _parameters = [..parameters.Select(x => $"@{x.Name}")];
             }
 
@@ -274,12 +299,6 @@ namespace Dibix.Sdk.CodeGeneration
                 if (!HttpErrorResponseUtility.TryParseErrorResponse(errorNumber, out int statusCode, out int errorCode, out bool isClientError))
                     return;
 
-                if (statusCode == HttpErrorResponseUtility.NotModifiedStatusCode)
-                {
-                    CollectNotModifiedResponse(errorCode, errorNumberLiteral);
-                    return;
-                }
-
                 if (!isClientError)
                     return;
 
@@ -288,17 +307,6 @@ namespace Dibix.Sdk.CodeGeneration
                     return;
 
                 _errorResponses.Add(errorResponseKey, new ErrorResponse(statusCode, errorCode, errorMessage, new SourceLocation(_source, errorNumberLiteral.StartLine, errorNumberLiteral.StartColumn)));
-            }
-
-            private void CollectNotModifiedResponse(int errorCode, Literal errorNumberLiteral)
-            {
-                SourceLocation location = new SourceLocation(_source, errorNumberLiteral.StartLine, errorNumberLiteral.StartColumn);
-
-                // The message carries the ETag, so there is no room for an application specific error code
-                if (errorCode != 0)
-                    _logger.LogError($"A 304 Not Modified response does not support an error code: THROW {errorNumberLiteral.Value}. Use 'THROW 304000, @etag, 1' instead.", location);
-
-                NotModifiedResponse ??= location;
             }
 
             private void CollectVariableAssignment(string variableName, ScalarExpression value)

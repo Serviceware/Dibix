@@ -15,6 +15,10 @@ namespace Dibix.Sdk.CodeAnalysis.Rules
             if (node is FunctionStatementBody function && function.ReturnType is TableValuedFunctionReturnType)
                 return;
 
+            // Embedded statements are executed as an inline batch, which does not support a return value (Msg 178)
+            if (base.Configuration.IsEmbedded)
+                return;
+
             ReturnSqlCodeAnalysisRuleVisitor visitor = new ReturnSqlCodeAnalysisRuleVisitor(x => base.Fail(x));
             node.Accept(visitor);
         }

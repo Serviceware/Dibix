@@ -25,7 +25,7 @@ namespace Dibix.Http.Server
         // Therefore only responses of actions, that can only be accessed anonymously, are marked as 'public'; anything else is restricted to the private cache of the user.
         protected static bool IsPublicCacheable(HttpActionDefinition action) => action.SecuritySchemes.All(x => x == SecuritySchemeNames.Anonymous);
 
-        // Returns the formatted entity tag for a result, whose contract is marked with '$containsEtag', or for a 'THROW 304000, @etag, 1'
+        // Returns the formatted entity tag for a result, whose contract is marked with '$containsEtag', or for a statement that reports 'Not Modified' via its '/* @NotModified */' output parameter
         protected static string GetEntityTag(object result) => result is IETagProvider etagProvider ? $"\"{etagProvider.ETag}\"" : null;
     }
 }

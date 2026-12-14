@@ -2344,7 +2344,7 @@
           }
         }
       ],
-      "NotModifiedResponse": null,
+      "NotModifiedParameter": null,
       "AbsoluteNamespace": "Dibix.Sdk.Tests.Data",
       "RelativeNamespace": "",
       "DefinitionName": "AssertAuthorized",
@@ -2800,7 +2800,7 @@
       ],
       "Results": [],
       "ErrorResponses": [],
-      "NotModifiedResponse": null,
+      "NotModifiedParameter": null,
       "AbsoluteNamespace": "Dibix.Sdk.Tests.Data",
       "RelativeNamespace": "",
       "DefinitionName": "EmptyWithParams",
@@ -2910,7 +2910,7 @@
         }
       ],
       "ErrorResponses": [],
-      "NotModifiedResponse": null,
+      "NotModifiedParameter": null,
       "AbsoluteNamespace": "Dibix.Sdk.Tests.Data",
       "RelativeNamespace": "",
       "DefinitionName": "EmptyWithOutputParam",
@@ -3297,7 +3297,7 @@
       ],
       "Results": [],
       "ErrorResponses": [],
-      "NotModifiedResponse": null,
+      "NotModifiedParameter": null,
       "AbsoluteNamespace": "Dibix.Sdk.Tests.Data",
       "RelativeNamespace": "",
       "DefinitionName": "EmptyWithParamsAndComplexUdt",
@@ -3413,7 +3413,7 @@
         }
       ],
       "ErrorResponses": [],
-      "NotModifiedResponse": null,
+      "NotModifiedParameter": null,
       "AbsoluteNamespace": "Dibix.Sdk.Tests.Data",
       "RelativeNamespace": "",
       "DefinitionName": "FileResult",
@@ -3512,7 +3512,7 @@
       ],
       "Results": [],
       "ErrorResponses": [],
-      "NotModifiedResponse": null,
+      "NotModifiedParameter": null,
       "AbsoluteNamespace": "Dibix.Sdk.Tests.Data.File",
       "RelativeNamespace": "File",
       "DefinitionName": "FileUpload",
@@ -3603,7 +3603,7 @@
         }
       ],
       "ErrorResponses": [],
-      "NotModifiedResponse": null,
+      "NotModifiedParameter": null,
       "AbsoluteNamespace": "Dibix.Sdk.Tests.Data",
       "RelativeNamespace": "",
       "DefinitionName": "MultiConcreteResult",
@@ -3739,7 +3739,7 @@
         }
       ],
       "ErrorResponses": [],
-      "NotModifiedResponse": null,
+      "NotModifiedParameter": null,
       "AbsoluteNamespace": "Dibix.Sdk.Tests.Data",
       "RelativeNamespace": "",
       "DefinitionName": "SingleConrecteResultWithParams",
@@ -3852,7 +3852,7 @@
         }
       ],
       "ErrorResponses": [],
-      "NotModifiedResponse": null,
+      "NotModifiedParameter": null,
       "AbsoluteNamespace": "Dibix.Sdk.Tests.Data",
       "RelativeNamespace": "",
       "DefinitionName": "SingleConrecteResultWithArrayParam",
