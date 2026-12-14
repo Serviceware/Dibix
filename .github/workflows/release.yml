@@ -1,5 +1,5 @@
 name: Release
-run-name: Release build #${{ inputs.run_number }}
+run-name: 'Release build #${{ inputs.run_number }}'
 
 # Releases a build of main or rel/v* when started manually, which replaces tagging a build with 'auto-release'.
 # The build is given by its run number ('Run workflow' or 'gh workflow run release.yml -f run_number=<run number>'),
