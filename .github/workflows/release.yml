@@ -146,6 +146,23 @@ jobs:
             exit 1
           fi
 
+      # Creating the tag needs workflows: write, which GITHUB_TOKEN can't get, when the released commit's workflow files differ from main.
+      # Before anything is published, they are still the same, unless an older build is released after the release workflow changed.
+      # So a rerun after a fix to this workflow finds the tag and the release only refers to it.
+      - name: 🏷️ Create tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha 2> /dev/null); then
+            if [ "$tag_sha" != "$BUILD_SHA" ]; then
+              echo "::error::Tag v$VERSION points to $tag_sha, not to the released commit $BUILD_SHA"
+              exit 1
+            fi
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$BUILD_SHA" > /dev/null
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
@@ -284,20 +301,8 @@ jobs:
             flags+=(--latest)
           fi
 
-          # Creating a release with a target needs workflows: write, which GITHUB_TOKEN can't get, when the target's workflow
-          # files differ from main, e.g. releasing an older build after the release workflow changed.
-          # The tag then has to be created beforehand, and the release only refers to it.
-          if tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha 2> /dev/null); then
-            if [ "$tag_sha" != "$BUILD_SHA" ]; then
-              echo "::error::Tag v$VERSION points to $tag_sha, not to the released commit $BUILD_SHA"
-              exit 1
-            fi
-            flags+=(--verify-tag)
-          else
-            flags+=(--target "$BUILD_SHA")
-          fi
-
-          gh release create "v$VERSION" --title "v$VERSION" \
+          gh release create "v$VERSION" --verify-tag \
+                                        --title "v$VERSION" \
                                         --notes-file "$RUNNER_TEMP/release-notes.md" \
                                         "${flags[@]}" \
                                         "${assets[@]}"
