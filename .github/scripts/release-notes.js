@@ -57,9 +57,17 @@ async function getStartCommitSha(github, owner, repo, sha) {
   return commits[commits.length - 1].sha;
 }
 
+// Wrap @name in a code span, so GitHub does not notify a user of that name (e.g. the T-SQL markup @NotModified).
+// Existing code spans are left as they are.
+function escapeMentions(text) {
+  return text.split(/(`[^`]*`)/)
+             .map((part, i) => i % 2 ? part : part.replace(/(^|[^A-Za-z0-9_`])@([A-Za-z0-9][A-Za-z0-9_-]*)/g, '$1`@$2`'))
+             .join('');
+}
+
 function getChangeLogPerCommit(commitId, commitMessage, repositoryName) {
   const firstLine = (commitMessage || '').trim().match(/^.*$/m)[0];
-  let log = `* ${commitId} ${firstLine}`;
+  let log = `* ${commitId} ${escapeMentions(firstLine)}`;
 
   const repoIssueIds = new Set();
   const regex = issueRegex();
