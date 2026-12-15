@@ -1,4 +1,5 @@
-﻿using System.Data;
+﻿using System.Collections.Generic;
+using System.Data;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -78,6 +79,47 @@ namespace Dibix.Http.Host.Tests
         }
 
         [TestMethod]
+        [Endpoint(ActionName = "MatchingRevalidationMultipleResults", Anonymous = true, ReturnsResult = true)]
+        public async Task InvokeEndpoint_WithMultipleResults_WithMatchingIfNoneMatch_ReportedByNotModifiedParameter_ReturnsNotModifiedWithoutBody()
+        {
+            TestApplicationFactory app = TestApplicationFactory.Instance;
+            HttpClient client = app.CreateClient();
+            client.DefaultRequestHeaders.TryAddWithoutValidation("If-None-Match", $"\"{ETag}\"");
+
+            HttpResponseMessage responseMessage = await client.ETagTests_InvokeEndpoint_WithMultipleResults_WithMatchingIfNoneMatch_ReportedByNotModifiedParameter_ReturnsNotModifiedWithoutBody_Endpoint().ConfigureAwait(false);
+
+            Assert.AreEqual(HttpStatusCode.NotModified, responseMessage.StatusCode);
+            Assert.AreEqual($"\"{ETag}\"", responseMessage.Headers.ETag?.ToString());
+            Assert.IsEmpty(await responseMessage.Content.ReadAsByteArrayAsync().ConfigureAwait(false));
+            Assert.IsFalse(app.Logs.ExceptionHandlerMiddlewareMessages.Any(x => x.Contains(ETag)));
+        }
+        // Mirrors a generated accessor of a statement with multiple results ('@MergeGridResult') and a '/* @NotModified */' parameter, that skips its results using RETURN
+        internal static partial object InvokeEndpoint_WithMultipleResults_WithMatchingIfNoneMatch_ReportedByNotModifiedParameter_ReturnsNotModifiedWithoutBody_Endpoint(IDatabaseAccessorFactory databaseAccessorFactory)
+        {
+            const string commandText = $"""
+                                        SET @notmodified = N'{ETag}'
+
+                                        IF @notmodified IS NOT NULL
+                                            RETURN
+
+                                        SELECT [id] = 1, [etag] = N'{ETag}', [name] = N'Name'
+                                        SELECT [id] = 1, [name] = N'Item'
+                                        """;
+            using IDatabaseAccessor accessor = databaseAccessorFactory.Create();
+            ParametersVisitor @params = accessor.Parameters()
+                                                .SetNotModified("notmodified", out IOutParameter<string> notmodifiedOutput)
+                                                .Build();
+            using IMultipleResultReader reader = accessor.QueryMultiple(commandText, CommandType.Text, @params);
+
+            if (reader.IsConsumed)
+                return ETagResult<ETagMultipleContract>.Create(value: null!, notmodifiedOutput.Result);
+
+            ETagMultipleContract result = reader.ReadSingle<ETagMultipleContract>();
+            result.Items.ReplaceWith(reader.ReadMany<ETagMultipleItem>());
+            return ETagResult<ETagMultipleContract>.Create(result, notmodifiedOutput.Result);
+        }
+
+        [TestMethod]
         [Endpoint(ActionName = "WithoutETagSource", Anonymous = true, ReturnsResult = true)]
         public async Task InvokeEndpoint_WithoutETagSource_ReturnsOkWithoutETag()
         {
@@ -110,6 +152,24 @@ namespace Dibix.Http.Host.Tests
             public int Id { get; set; }
             [JsonIgnore]
             public string ETag { get; set; } = "";
+            public string Name { get; set; } = "";
+        }
+
+        // Mirrors a generated contract marked with '$containsEtag', that is merged from multiple results
+        private sealed class ETagMultipleContract : IETagProvider
+        {
+            [Key]
+            public int Id { get; set; }
+            [JsonIgnore]
+            public string ETag { get; set; } = "";
+            public string Name { get; set; } = "";
+            public IList<ETagMultipleItem> Items { get; } = new List<ETagMultipleItem>();
+        }
+
+        private sealed class ETagMultipleItem
+        {
+            [Key]
+            public int Id { get; set; }
             public string Name { get; set; } = "";
         }
     }

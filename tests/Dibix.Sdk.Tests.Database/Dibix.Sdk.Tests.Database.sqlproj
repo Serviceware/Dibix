@@ -125,6 +125,8 @@
     <Build Include="Tests\Syntax\dbx_tests_syntax_etag_error.sql" />
     <Build Include="Tests\Syntax\dbx_tests_syntax_etag_error_withoutmarker.sql" />
     <Build Include="Tests\Syntax\dbx_tests_syntax_etag_error_withoutparameter.sql" />
+    <Build Include="Tests\Syntax\dbx_tests_syntax_etag_multiple.sql" />
+    <Build Include="Tests\Syntax\dbx_tests_syntax_etag_multiple_async.sql" />
     <None Include="Contracts\GenericContract.json" />
     <Build Include="Tests\Syntax\dbx_tests_syntax_multiconcreteresult.sql" />
     <Build Include="Tests\Syntax\dbx_tests_syntax_singlemultimapresult.sql" />
@@ -198,6 +200,7 @@
     <None Include="Endpoints\ETagEndpoint.json" />
     <None Include="Contracts\ETagContract.json" />
     <None Include="Contracts\ETagContractError.json" />
+    <None Include="Contracts\ETagMultipleContract.json" />
     <None Include="Contracts\Request.json" />
     <None Include="Contracts\Entry.json" />
     <None Include="Contracts\AnotherInputContract.json" />

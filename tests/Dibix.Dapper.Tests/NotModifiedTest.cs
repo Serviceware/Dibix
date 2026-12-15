@@ -24,6 +24,16 @@ namespace Dibix.Dapper.Tests
                                             INNER JOIN (VALUES (N'black', N'feature1')) AS [y]([name], [name_feature]) ON [x].[name] = [y].[name_feature]
                                             WHERE @empty = 0
                                             """;
+        // Root row plus a child collection, as generated for '@Return ... Name:Items' + '@MergeGridResult'
+        private const string MultipleResultCommandText = $"""
+                                                          SET @notmodified = IIF(@ifnonematch = N'{ETag}', N'{ETag}', NULL)
+
+                                                          IF @notmodified IS NOT NULL
+                                                              RETURN
+
+                                                          SELECT [name] = N'feature1' WHERE @empty = 0
+                                                          SELECT [name] = N'black'
+                                                          """;
         private const string SplitOn = "name";
         private static readonly Type[] MultiMapTypes = [typeof(FeatureEntity), typeof(FeatureItemEntity)];
 
@@ -87,6 +97,52 @@ namespace Dibix.Dapper.Tests
             ParametersVisitor parameters = BuildParameters(accessor, "9c1d7e42", empty: true, out IOutParameter<string> notModified);
             FeatureEntity? result = accessor.QuerySingleOrDefault<FeatureEntity>(CommandText, CommandType.Text, parameters, MultiMapTypes, SplitOn);
             Assert.IsNull(result);
+            Assert.IsNull(notModified.Result);
+        });
+
+        [TestMethod]
+        public Task QueryMultiple_WithNotModified_ReturnsNotModified() => ExecuteTest(accessor =>
+        {
+            ParametersVisitor parameters = BuildParameters(accessor, ETag, empty: false, out IOutParameter<string> notModified);
+            using IMultipleResultReader reader = accessor.QueryMultiple(MultipleResultCommandText, CommandType.Text, parameters);
+            Assert.IsTrue(reader.IsConsumed); // No result set on the Not Modified path, so the accessor must not read
+            Assert.AreEqual(ETag, notModified.Result);
+        });
+
+        [TestMethod]
+        public Task QueryMultipleAsync_WithNotModified_ReturnsNotModified() => ExecuteTest(async accessor =>
+        {
+            ParametersVisitor parameters = BuildParameters(accessor, ETag, empty: false, out IOutParameter<string> notModified);
+            using IMultipleResultReader reader = await accessor.QueryMultipleAsync(MultipleResultCommandText, CommandType.Text, parameters, default).ConfigureAwait(false);
+            Assert.IsTrue(reader.IsConsumed);
+            Assert.AreEqual(ETag, notModified.Result);
+        });
+
+        [TestMethod]
+        public Task QueryMultiple_WithStaleETag_ReadsAllResults() => ExecuteTest(accessor =>
+        {
+            ParametersVisitor parameters = BuildParameters(accessor, "9c1d7e42", empty: false, out IOutParameter<string> notModified);
+            using IMultipleResultReader reader = accessor.QueryMultiple(MultipleResultCommandText, CommandType.Text, parameters);
+            Assert.IsFalse(reader.IsConsumed);
+            FeatureEntity result = reader.ReadSingle<FeatureEntity>();
+            result.Items.ReplaceWith(reader.ReadMany<FeatureItemEntity>());
+            Assert.AreEqual("feature1", result.Name);
+            Assert.HasCount(1, result.Items);
+            Assert.IsTrue(reader.IsConsumed);
+            Assert.IsNull(notModified.Result);
+        });
+
+        [TestMethod]
+        public Task QueryMultipleAsync_WithStaleETag_ReadsAllResults() => ExecuteTest(async accessor =>
+        {
+            ParametersVisitor parameters = BuildParameters(accessor, "9c1d7e42", empty: false, out IOutParameter<string> notModified);
+            using IMultipleResultReader reader = await accessor.QueryMultipleAsync(MultipleResultCommandText, CommandType.Text, parameters, default).ConfigureAwait(false);
+            Assert.IsFalse(reader.IsConsumed);
+            FeatureEntity result = await reader.ReadSingleAsync<FeatureEntity>().ConfigureAwait(false);
+            result.Items.ReplaceWith(await reader.ReadManyAsync<FeatureItemEntity>().ConfigureAwait(false));
+            Assert.AreEqual("feature1", result.Name);
+            Assert.HasCount(1, result.Items);
+            Assert.IsTrue(reader.IsConsumed);
             Assert.IsNull(notModified.Result);
         });
 

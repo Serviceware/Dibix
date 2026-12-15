@@ -1,0 +1,19 @@
+﻿{
+  "ETagMultipleContract": {
+    "Id": {
+      "type": "int32",
+      "isPartOfKey": true
+    },
+    "ETag": "string",
+    "Name": "string",
+    "Items": "ETagMultipleItem*",
+    "$containsEtag": true
+  },
+  "ETagMultipleItem": {
+    "Id": {
+      "type": "int32",
+      "isPartOfKey": true
+    },
+    "Name": "string"
+  }
+}

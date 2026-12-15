@@ -321,6 +321,20 @@ namespace Dibix.Sdk.Tests.CodeGeneration
         }
 
         [TestMethod]
+        public async Task Inline_ETag_MultipleResults()
+        {
+            await ExecuteTest
+            (
+                sources:
+                [
+                    @"Tests\Syntax\dbx_tests_syntax_etag_multiple.sql"
+                  , @"Tests\Syntax\dbx_tests_syntax_etag_multiple_async.sql"
+                ]
+              , contracts: [@"Contracts\ETagMultipleContract.json"]
+            ).ConfigureAwait(false);
+        }
+
+        [TestMethod]
         public async Task Inline_ETag_Error()
         {
             await ExecuteTestAndExpectError

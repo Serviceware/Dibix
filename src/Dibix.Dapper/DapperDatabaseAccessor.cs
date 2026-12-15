@@ -87,15 +87,29 @@ namespace Dibix.Dapper
 
         protected override IMultipleResultReader QueryMultiple(string commandText, CommandType commandType, ParametersVisitor parameters)
         {
-            CommandDefinition commandDefinition = PrepareCommand(commandText, commandType, parameters);
-            SqlMapper.GridReader reader = Connection.QueryMultiple(commandDefinition);
+            DynamicParametersWrapper @params = CreateParameters(parameters);
+            CommandDefinition commandDefinition = PrepareCommand(commandText, commandType, @params);
+            SqlMapper.GridReader reader;
+
+            if (parameters.HasNotModifiedParameter)
+                reader = CreateGridReaderWithOptionalResultSet(Connection.ExecuteReader(commandDefinition, CommandBehavior.SequentialAccess), @params, default);
+            else
+                reader = Connection.QueryMultiple(commandDefinition);
+
             return new DapperGridResultReader(reader, commandText, commandType, parameters, DbProviderAdapter, Options);
         }
 
         protected override async Task<IMultipleResultReader> QueryMultipleAsync(string commandText, CommandType commandType, ParametersVisitor parameters, CancellationToken cancellationToken)
         {
-            CommandDefinition commandDefinition = PrepareCommand(commandText, commandType, parameters, cancellationToken);
-            SqlMapper.GridReader reader = await Connection.QueryMultipleAsync(commandDefinition).ConfigureAwait(false);
+            DynamicParametersWrapper @params = CreateParameters(parameters);
+            CommandDefinition commandDefinition = PrepareCommand(commandText, commandType, @params, cancellationToken);
+            SqlMapper.GridReader reader;
+
+            if (parameters.HasNotModifiedParameter)
+                reader = CreateGridReaderWithOptionalResultSet(await Connection.ExecuteReaderAsync(commandDefinition, CommandBehavior.SequentialAccess).ConfigureAwait(false), @params, cancellationToken);
+            else
+                reader = await Connection.QueryMultipleAsync(commandDefinition).ConfigureAwait(false);
+
             return new DapperGridResultReader(reader, commandText, commandType, parameters, DbProviderAdapter, Options);
         }
 
@@ -201,6 +215,29 @@ namespace Dibix.Dapper
             return result;
         }
 
+        // Dapper's grid reader throws 'No columns were selected' on the first read, if the statement returns no result set (https://github.com/DapperLib/Dapper/issues/1483),
+        // and it only reads back output parameters, after all result sets are consumed.
+        // A statement with a '/* @NotModified */' output parameter skips its results using RETURN, if the client's representation is still current.
+        // Therefore, the reader is inspected first. If no result set exists, it is closed right away to read back the output parameters and no grid reader is returned.
+        private static SqlMapper.GridReader CreateGridReaderWithOptionalResultSet(IDataReader reader, DynamicParametersWrapper @params, CancellationToken cancellationToken)
+        {
+            if (reader.FieldCount == 0)
+            {
+                reader.Dispose();
+
+                // Output parameters are populated, after the reader is closed
+                @params.EnsureCompleted();
+                return null;
+            }
+
+            // Dapper's ExecuteReader wraps the data reader together with its command, which the grid reader requires
+            if (reader is IWrappedDataReader { Command: { } command, Reader: DbDataReader dataReader })
+                return new OptionalResultSetGridReader(command, dataReader, @params, cancellationToken);
+
+            reader.Dispose();
+            throw new InvalidOperationException($"Unexpected reader returned by Dapper's ExecuteReader: {reader.GetType()}");
+        }
+
         // Port of Dapper's SqlMapper.GenerateDeserializers for typed multi-map segments:
         // The columns are split from right to left at the last column matching the respective splitOn name.
         private static Func<IDataReader, object>[] CreateRowParsers(IDataReader reader, Type[] types, string splitOn)
@@ -292,6 +329,12 @@ namespace Dibix.Dapper
                 _parameterCallbacks.OnCompleted();
                 _isCompleted = true;
             }
+        }
+
+        // Same as the grid reader returned by Dapper's QueryMultiple, but created from a reader, that was already inspected for a result set
+        private sealed class OptionalResultSetGridReader : SqlMapper.GridReader
+        {
+            public OptionalResultSetGridReader(IDbCommand command, DbDataReader reader, DynamicParametersWrapper @params, CancellationToken cancellationToken) : base(command, reader, identity: null, onCompleted: _ => @params.EnsureCompleted(), cancellationToken: cancellationToken) { }
         }
 
         private sealed class DapperParameterCollector : DbParameterCollector

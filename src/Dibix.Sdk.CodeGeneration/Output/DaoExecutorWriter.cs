@@ -401,7 +401,42 @@ namespace Dibix.Sdk.CodeGeneration
 
             writer.WriteRaw(";");
 
+            WriteNotModifiedCheck(writer, definition, resultTypeName);
+
             WriteComplexResultBody(writer, definition, resultTypeName, hasOutputParameters, context, resultVariableName);
+        }
+
+        // A statement, that reports 'Not Modified' via its '/* @NotModified */' output parameter, skips its results using RETURN.
+        // Therefore, the results must not be read, if none were returned.
+        private static void WriteNotModifiedCheck(StringWriter writer, SqlStatementDefinition definition, string resultTypeName)
+        {
+            if (definition.NotModifiedParameter == null)
+                return;
+
+            ICollection<SqlQueryParameter> outputParameters = definition.GenerateInputClass ? [] : definition.Parameters.Where(x => x.IsOutput).ToArray();
+            string returnStatement = $"return ETagResult<{resultTypeName}>.Create(value: default, {definition.NotModifiedParameter.Name}Output.Result);";
+
+            writer.WriteLine()
+                  .WriteLine()
+                  .WriteLine("if (reader.IsConsumed)");
+
+            if (!outputParameters.Any())
+            {
+                writer.PushIndent()
+                      .WriteLine(returnStatement)
+                      .PopIndent();
+                return;
+            }
+
+            writer.WriteLine("{")
+                  .PushIndent();
+
+            foreach (SqlQueryParameter parameter in outputParameters)
+                writer.WriteLine($"{parameter.Name} = {parameter.Name}Output.Result;");
+
+            writer.WriteLine(returnStatement)
+                  .PopIndent()
+                  .WriteLine("}");
         }
 
         private static void WriteComplexResultBody(StringWriter writer, SqlStatementDefinition definition, string resultTypeName, bool hasOutputParameters, CodeGenerationContext context, string resultVariableName)
