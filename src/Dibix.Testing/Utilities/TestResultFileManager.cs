@@ -15,7 +15,10 @@ namespace Dibix.Testing
         private readonly WinMergeComparisonComposer _winMergeComparisonComposer;
         private readonly TestContext _testContext;
         private readonly TestClassInstanceScope _scope;
+        // FirstChanceException is raised process-wide, so the event log can be collected on another test's thread while this test completes
+        private readonly object _syncRoot = new object();
         private bool _eventLogCollected;
+        private bool _completed;
 
         public string RunDirectory => _testRunFileComposer.ResultDirectory;
         public string TestDirectory => _testMethodFileComposer.ResultDirectory;
@@ -68,6 +71,30 @@ namespace Dibix.Testing
             if (_scope == TestClassInstanceScope.AssemblyInitialize)
                 return;
 
+            lock (_syncRoot)
+            {
+                _completed = true;
+                CompleteCore();
+            }
+        }
+
+#if NETCOREAPP
+        [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+#endif
+        public void AddLastEventLogEntries(EventLogDiagnosticsOptions options)
+        {
+            lock (_syncRoot)
+            {
+                if (_eventLogCollected || _completed)
+                    return;
+
+                _eventLogCollected = true;
+                AddLastEventLogEntriesCore(options);
+            }
+        }
+
+        private void CompleteCore()
+        {
             ICollection<string> resultFiles = new TestResultFileComposer[] { _testRunFileComposer, _testMethodFileComposer }.SelectMany(x => x.ResultFiles).Where(File.Exists).ToArray();
             if (!resultFiles.Any())
                 return;
@@ -84,7 +111,7 @@ namespace Dibix.Testing
 #if NETCOREAPP
         [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 #endif
-        public void AddLastEventLogEntries(EventLogDiagnosticsOptions options)
+        private void AddLastEventLogEntriesCore(EventLogDiagnosticsOptions options)
         {
             string FormatContent(EventLogEntry entry)
             {
@@ -95,11 +122,6 @@ namespace Dibix.Testing
 {border}
 {entry.Message}";
             }
-
-            if (_eventLogCollected)
-                return;
-
-            _eventLogCollected = true;
 
             TestResultFileComposer composer = GetTargetTestResultFileComposer(_scope);
 
