@@ -229,6 +229,7 @@ namespace Dibix
             try { return await action(commandText, commandType, parameters, cancellationToken).ConfigureAwait(false); }
             catch (DatabaseAccessException) { throw; }
             catch (AggregateException exception) when (exception.InnerException is DatabaseAccessException databaseAccessException) { throw databaseAccessException; }
+            catch (Exception exception) when (CancellationUtility.TryCreateException(exception, DbProviderAdapter, cancellationToken, out OperationCanceledException cancellationException)) { throw cancellationException; }
             catch (AggregateException exception) { throw DatabaseAccessException.Create(commandType, commandText, parameters, exception.InnerException ?? exception, DbProviderAdapter.TryGetSqlErrorNumber(exception.InnerException), collectTSqlDebugStatement: DbProviderAdapter.UsesTSql, Options.AddUdtParameterValueDumpToException); }
             catch (Exception exception) { throw DatabaseAccessException.Create(commandType, commandText, parameters, exception, DbProviderAdapter.TryGetSqlErrorNumber(exception), collectTSqlDebugStatement: DbProviderAdapter.UsesTSql, Options.AddUdtParameterValueDumpToException); }
         }
@@ -237,6 +238,7 @@ namespace Dibix
             try { return await action(commandText, commandType, parameters, types, splitOn, cancellationToken).ConfigureAwait(false); }
             catch (DatabaseAccessException) { throw; }
             catch (AggregateException exception) when (exception.InnerException is DatabaseAccessException databaseAccessException) { throw databaseAccessException; }
+            catch (Exception exception) when (CancellationUtility.TryCreateException(exception, DbProviderAdapter, cancellationToken, out OperationCanceledException cancellationException)) { throw cancellationException; }
             catch (AggregateException exception) { throw DatabaseAccessException.Create(commandType, commandText, parameters, exception.InnerException ?? exception, DbProviderAdapter.TryGetSqlErrorNumber(exception.InnerException), collectTSqlDebugStatement: DbProviderAdapter.UsesTSql, Options.AddUdtParameterValueDumpToException); }
             catch (Exception exception) { throw DatabaseAccessException.Create(commandType, commandText, parameters, exception, DbProviderAdapter.TryGetSqlErrorNumber(exception), collectTSqlDebugStatement: DbProviderAdapter.UsesTSql, Options.AddUdtParameterValueDumpToException); }
         }

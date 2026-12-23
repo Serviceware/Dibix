@@ -96,7 +96,7 @@ namespace Dibix.Dapper
             else
                 reader = Connection.QueryMultiple(commandDefinition);
 
-            return new DapperGridResultReader(reader, commandText, commandType, parameters, DbProviderAdapter, Options);
+            return new DapperGridResultReader(reader, commandText, commandType, parameters, DbProviderAdapter, Options, CancellationToken.None);
         }
 
         protected override async Task<IMultipleResultReader> QueryMultipleAsync(string commandText, CommandType commandType, ParametersVisitor parameters, CancellationToken cancellationToken)
@@ -110,7 +110,7 @@ namespace Dibix.Dapper
             else
                 reader = await Connection.QueryMultipleAsync(commandDefinition).ConfigureAwait(false);
 
-            return new DapperGridResultReader(reader, commandText, commandType, parameters, DbProviderAdapter, Options);
+            return new DapperGridResultReader(reader, commandText, commandType, parameters, DbProviderAdapter, Options, cancellationToken);
         }
 
         protected override IEnumerable<TReturn> Parse<TReturn>(IDataReader reader) => reader.Parse<TReturn>();

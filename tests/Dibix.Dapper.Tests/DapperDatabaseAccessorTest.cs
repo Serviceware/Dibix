@@ -55,6 +55,46 @@ namespace Dibix.Dapper.Tests
         });
 
         [TestMethod]
+        public Task QueryManyAsync_WithCancelledToken_ThrowsOperationCanceledException_Issue_273() => ExecuteTest(async accessor =>
+        {
+            using CancellationTokenSource cancellationTokenSource = new CancellationTokenSource();
+            cancellationTokenSource.Cancel();
+            OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(() => accessor.QueryManyAsync<int>("SELECT 1", CommandType.Text, ParametersVisitor.Empty, cancellationTokenSource.Token)).ConfigureAwait(false);
+            Assert.AreEqual(cancellationTokenSource.Token, exception.CancellationToken);
+        });
+
+        [TestMethod]
+        public Task QueryManyAsync_CancelledWhileRunning_ThrowsOperationCanceledException_Issue_273() => ExecuteTest(async accessor =>
+        {
+            using CancellationTokenSource cancellationTokenSource = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(() => accessor.QueryManyAsync<int>("WAITFOR DELAY '00:00:20'; SELECT 1", CommandType.Text, ParametersVisitor.Empty, cancellationTokenSource.Token)).ConfigureAwait(false);
+            Assert.AreEqual(cancellationTokenSource.Token, exception.CancellationToken);
+            Assert.IsInstanceOfType<SqlException>(exception.InnerException);
+        });
+
+        [TestMethod]
+        public Task ReadManyAsync_CancelledWhileRunning_ThrowsOperationCanceledException_Issue_273() => ExecuteTest(async accessor =>
+        {
+            // NOWAIT flushes the first result to the client, before the statement is blocked
+            const string commandText = "SELECT 1; RAISERROR(N'', 0, 1) WITH NOWAIT; WAITFOR DELAY '00:00:20'; SELECT 2";
+            using CancellationTokenSource cancellationTokenSource = new CancellationTokenSource();
+            using IMultipleResultReader reader = await accessor.QueryMultipleAsync(commandText, CommandType.Text, ParametersVisitor.Empty, cancellationTokenSource.Token).ConfigureAwait(false);
+            cancellationTokenSource.CancelAfter(TimeSpan.FromSeconds(1));
+            OperationCanceledException exception = await Assert.ThrowsAsync<OperationCanceledException>(() => reader.ReadManyAsync<int>()).ConfigureAwait(false);
+            Assert.AreEqual(cancellationTokenSource.Token, exception.CancellationToken);
+        });
+
+        [TestMethod]
+        public Task QueryManyAsync_WithSqlErrorAndCancelledToken_ThrowsDatabaseAccessException_Issue_273() => ExecuteTest(async accessor =>
+        {
+            using CancellationTokenSource cancellationTokenSource = new CancellationTokenSource();
+            cancellationTokenSource.Cancel();
+            // The multi-map overload of Dapper does not support cancellation, therefore the statement is executed and fails with an actual SQL error
+            DatabaseAccessException exception = await Assert.ThrowsExactlyAsync<DatabaseAccessException>(() => accessor.QueryManyAsync<object>("THROW 50123, N'Oops', 1", CommandType.Text, ParametersVisitor.Empty, [typeof(object), typeof(object)], "id", cancellationTokenSource.Token)).ConfigureAwait(false);
+            Assert.AreEqual(50123, exception.SqlErrorNumber);
+        });
+
+        [TestMethod]
         public Task QuerySingleAsync_WithMultipleRows_ThrowsException() => ExecuteTest(async accessor =>
         {
             const string commandText = "SELECT 1 UNION ALL SELECT 2";

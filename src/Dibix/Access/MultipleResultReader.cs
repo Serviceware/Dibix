@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Dibix
@@ -13,16 +14,19 @@ namespace Dibix
         private readonly ParametersVisitor _parameters;
         private readonly DbProviderAdapter _dbProviderAdapter;
         private readonly DatabaseAccessorOptions _options;
+        private readonly CancellationToken _cancellationToken;
         #endregion
 
         #region Constructor
-        protected MultipleResultReader(string commandText, CommandType commandType, ParametersVisitor parameters, DbProviderAdapter dbProviderAdapter, DatabaseAccessorOptions options)
+        protected MultipleResultReader(string commandText, CommandType commandType, ParametersVisitor parameters, DbProviderAdapter dbProviderAdapter, DatabaseAccessorOptions options) : this(commandText, commandType, parameters, dbProviderAdapter, options, CancellationToken.None) { }
+        protected MultipleResultReader(string commandText, CommandType commandType, ParametersVisitor parameters, DbProviderAdapter dbProviderAdapter, DatabaseAccessorOptions options, CancellationToken cancellationToken)
         {
             _commandText = commandText;
             _commandType = commandType;
             _parameters = parameters;
             _dbProviderAdapter = dbProviderAdapter;
             _options = options;
+            _cancellationToken = cancellationToken;
         }
         #endregion
 
@@ -127,6 +131,7 @@ namespace Dibix
             try { return await action().ConfigureAwait(false); }
             catch (DatabaseAccessException) { throw; }
             catch (AggregateException exception) when (exception.InnerException is DatabaseAccessException databaseAccessException) { throw databaseAccessException; }
+            catch (Exception exception) when (CancellationUtility.TryCreateException(exception, _dbProviderAdapter, _cancellationToken, out OperationCanceledException cancellationException)) { throw cancellationException; }
             catch (AggregateException exception)
             {
                 Exception innerException = exception.InnerException ?? exception;
