@@ -1,9 +1,17 @@
 using System;
 using System.Data;
 using System.Globalization;
+#if NETFRAMEWORK
+using System.Runtime.Serialization;
+using System.Security;
+#endif
 
 namespace Dibix
 {
+#if NETFRAMEWORK
+    // Required to cross AppDomain boundaries, which only exist in .NET Framework
+    [Serializable]
+#endif
     public sealed class DatabaseAccessException : Exception
     {
         private readonly string _parameterDumpTruncated;
@@ -11,6 +19,7 @@ namespace Dibix
 
         public CommandType CommandType { get; }
         public string CommandText { get; }
+        // Not serializable, therefore null after crossing an AppDomain boundary (.NET Framework). See ParameterDump for the values.
         public ParametersVisitor Parameters { get; }
         public string ParameterDump { get; }
         public string TSqlDebugStatement { get; }
@@ -29,6 +38,34 @@ namespace Dibix
             AdditionalErrorCode = additionalErrorCode;
             SqlErrorNumber = sqlErrorNumber;
         }
+
+#if NETFRAMEWORK
+        private DatabaseAccessException(SerializationInfo info, StreamingContext context) : base(info, context)
+        {
+            _parameterDumpTruncated = info.GetString(nameof(_parameterDumpTruncated));
+            _tSqlDebugStatementTruncated = info.GetString(nameof(_tSqlDebugStatementTruncated));
+            CommandType = (CommandType)info.GetInt32(nameof(CommandType));
+            CommandText = info.GetString(nameof(CommandText));
+            ParameterDump = info.GetString(nameof(ParameterDump));
+            TSqlDebugStatement = info.GetString(nameof(TSqlDebugStatement));
+            AdditionalErrorCode = (DatabaseAccessErrorCode)info.GetInt32(nameof(AdditionalErrorCode));
+            SqlErrorNumber = (int?)info.GetValue(nameof(SqlErrorNumber), typeof(object));
+        }
+
+        [SecurityCritical]
+        public override void GetObjectData(SerializationInfo info, StreamingContext context)
+        {
+            base.GetObjectData(info, context);
+            info.AddValue(nameof(_parameterDumpTruncated), _parameterDumpTruncated);
+            info.AddValue(nameof(_tSqlDebugStatementTruncated), _tSqlDebugStatementTruncated);
+            info.AddValue(nameof(CommandType), (int)CommandType);
+            info.AddValue(nameof(CommandText), CommandText);
+            info.AddValue(nameof(ParameterDump), ParameterDump);
+            info.AddValue(nameof(TSqlDebugStatement), TSqlDebugStatement);
+            info.AddValue(nameof(AdditionalErrorCode), (int)AdditionalErrorCode);
+            info.AddValue(nameof(SqlErrorNumber), SqlErrorNumber);
+        }
+#endif
 
         public override string ToString()
         {

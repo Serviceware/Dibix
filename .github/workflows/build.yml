@@ -93,7 +93,8 @@ jobs:
             image: windows-latest
             runtimeIdentifier: win-x64
             # Dibix.Dapper.Tests and Dibix.Http.Host.Tests require Testcontainers.MsSql and the docker image is only available for Linux
-            testProjects: Dibix.Generators.Tests Dibix.Http.Client.Tests Dibix.Http.Server.Tests Dibix.Sdk.Tests Dibix.Tests
+            # Dibix.Tests also runs on .NET Framework, which is only available on Windows
+            testProjects: Dibix.Generators.Tests Dibix.Http.Client.Tests Dibix.Http.Server.Tests Dibix.Sdk.Tests Dibix.Tests Dibix.Tests:net48
             testArguments: --environment HasNoTestContainerSupport=True
     env:
       RUNTIME_IDENTIFIER: ${{ matrix.runtimeIdentifier }}
@@ -134,7 +135,8 @@ jobs:
       - name: 📈 Install ReportGenerator
         run: dotnet tool install --tool-path .tools dotnet-reportgenerator-globaltool
 
-      # Runs every test project even if a previous one failed, and fails afterwards
+      # Runs every test project even if a previous one failed, and fails afterwards.
+      # A project runs on net10.0, unless another target framework is specified: <project>:<framework>
       - name: 🧪 Test
         id: test
         timeout-minutes: 90
@@ -145,22 +147,25 @@ jobs:
           read -r -a testArguments <<< "$TEST_ARGUMENTS"
           mkdir -p artifacts/test
           failed=0
-          for project in $TEST_PROJECTS; do
-            echo "::group::🧪 Test $project"
-            results="artifacts/test-results/$project"
+          for entry in $TEST_PROJECTS; do
+            IFS=: read -r project framework <<< "$entry"
+            name="$project${framework:+.$framework}"
+            echo "::group::🧪 Test $name"
+            results="artifacts/test-results/$name"
             dotnet test "tests/$project" --configuration "$CONFIGURATION" \
+                                         --framework "${framework:-net10.0}" \
                                          --no-build \
                                          --no-restore \
                                          --results-directory "$results" \
-                                         --logger "trx;LogFileName=$project.trx" \
+                                         --logger "trx;LogFileName=$name.trx" \
                                          --collect:"XPlat Code Coverage" \
                                          --blame-hang-timeout 15m \
                                          "${testArguments[@]}" \
                                          -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.DeterministicReport=True \
-                                         || { failed=1; echo "::error::Tests failed: $project"; }
-            cp "$results/$project.trx" artifacts/test/ || true
+                                         || { failed=1; echo "::error::Tests failed: $name"; }
+            cp "$results/$name.trx" artifacts/test/ || true
             for coverage in "$results"/*/coverage.cobertura.xml; do
-              [ -f "$coverage" ] && cp "$coverage" "artifacts/test/$project.xml"
+              [ -f "$coverage" ] && cp "$coverage" "artifacts/test/$name.xml"
             done
             echo "::endgroup::"
           done
