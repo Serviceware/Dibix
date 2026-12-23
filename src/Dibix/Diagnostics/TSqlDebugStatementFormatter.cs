@@ -53,7 +53,7 @@ namespace Dibix
 
             string FormatParameterDeclaration(string declaration, int maxDeclarationLength, ParameterDescriptor parameter)
             {
-                if (!initialize || parameter.Type == DbType.Object)
+                if (!initialize || parameter.Value is StructuredType)
                     return declaration;
 
                 string declarationWithInitializer = $"{declaration.PadRight(maxDeclarationLength)} = {GetConstantLiteral(parameter.Value, truncate)}";
@@ -141,7 +141,7 @@ namespace Dibix
                 return initializer;
             }
 
-            string debugStatement = String.Join(Environment.NewLine, parameters.Where(x => x.Type == DbType.Object).Select(GenerateUdtInitializer).Where(x => x != null));
+            string debugStatement = String.Join(Environment.NewLine, parameters.Where(x => x.Value is StructuredType).Select(GenerateUdtInitializer).Where(x => x != null));
             return debugStatement;
         }
 
@@ -212,6 +212,7 @@ namespace Dibix
                 case DbType.Int32: return "INT";
                 case DbType.Int64: return "BIGINT";
                 case DbType.Object when value is StructuredType structuredType: return NormalizeIdentifier(structuredType.TypeName);
+                case DbType.Object: return "SQL_VARIANT";
                 case DbType.SByte: return "TINYINT";
                 case DbType.Single: return "FLOAT";
                 case DbType.String: return $"NVARCHAR({sizeStr})";

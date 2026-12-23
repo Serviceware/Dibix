@@ -102,17 +102,30 @@ Debug statement:
 CommandType: {commandType}
 CommandText: {(commandType == CommandType.StoredProcedure ? commandText : "<Inline>")}";
 
-            string parameterDump = SqlDiagnosticsUtility.CollectParameterDump(parameters, truncate: false, collectUdtParameterValues);
-            string parameterDumpTruncated = SqlDiagnosticsUtility.CollectParameterDump(parameters, truncate: true, collectUdtParameterValues);
+            string parameterDump = CollectParameterDump(parameters, truncate: false, collectUdtParameterValues);
+            string parameterDumpTruncated = CollectParameterDump(parameters, truncate: true, collectUdtParameterValues);
             string tSqlDebugStatement = null;
             string tSqlDebugStatementTruncated = null;
             if (collectTSqlDebugStatement)
             {
-                tSqlDebugStatement = TSqlDebugStatementFormatter.CollectTSqlDebugStatement(commandType, commandText, parameters, truncate: false, collectUdtParameterValues);
-                tSqlDebugStatementTruncated = TSqlDebugStatementFormatter.CollectTSqlDebugStatement(commandType, commandText, parameters, truncate: true, collectUdtParameterValues);
+                tSqlDebugStatement = CollectTSqlDebugStatement(commandType, commandText, parameters, truncate: false, collectUdtParameterValues);
+                tSqlDebugStatementTruncated = CollectTSqlDebugStatement(commandType, commandText, parameters, truncate: true, collectUdtParameterValues);
             }
             return new DatabaseAccessException(newMessage, commandType, commandText, parameters, parameterDump, parameterDumpTruncated, tSqlDebugStatement, tSqlDebugStatementTruncated, additionalErrorCode, sqlErrorNumber, innerException);
         }
+
+        // The diagnostics are collected while handling the original error, which must not be replaced by an error in the diagnostics
+        private static string CollectParameterDump(ParametersVisitor parameters, bool truncate, bool collectUdtParameterValues)
+        {
+            try { return SqlDiagnosticsUtility.CollectParameterDump(parameters, truncate, collectUdtParameterValues); }
+            catch (Exception exception) { return FormatCollectError(exception); }
+        }
+        private static string CollectTSqlDebugStatement(CommandType commandType, string commandText, ParametersVisitor parameters, bool truncate, bool collectUdtParameterValues)
+        {
+            try { return TSqlDebugStatementFormatter.CollectTSqlDebugStatement(commandType, commandText, parameters, truncate, collectUdtParameterValues); }
+            catch (Exception exception) { return FormatCollectError(exception); }
+        }
+        private static string FormatCollectError(Exception exception) => $"-- <FAILED TO COLLECT: {exception.GetType()}: {exception.Message}>";
 
         private static string GetExceptionMessageTemplate(DatabaseAccessErrorCode errorCode) => errorCode switch
         {

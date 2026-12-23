@@ -17,6 +17,44 @@ namespace Dibix.Dapper.Tests
     public sealed class DapperDatabaseAccessorTest : DapperTestBase
     {
         [TestMethod]
+        public Task QueryMany_WithSqlVariantParameter_SqlErrorIsPreserved_Issue_272() => ExecuteTest(accessor =>
+        {
+            const string commandText = "SELECT CAST(@v AS INT); THROW 50123, N'x', 1";
+            ParametersVisitor parameters = accessor.Parameters()
+                                                   .SetFromTemplate(new { v = (object)5 })
+                                                   .Build();
+            DatabaseAccessException exception = Assert.ThrowsExactly<DatabaseAccessException>(() => accessor.QueryMany<int>(commandText, CommandType.Text, parameters));
+            Assert.AreEqual(50123, exception.SqlErrorNumber);
+            Assert.IsInstanceOfType<SqlException>(exception.InnerException);
+            Assert.AreEqual("DECLARE @v SQL_VARIANT = 5", exception.TSqlDebugStatement);
+        });
+
+        [TestMethod]
+        public Task QueryMany_WithNullStructuredParameter_SqlErrorIsPreserved_Issue_272() => ExecuteTest(accessor =>
+        {
+            const string commandText = "THROW 50123, N'x', 1";
+            ParametersVisitor parameters = accessor.Parameters()
+                                                   .SetStructured("t", null!)
+                                                   .Build();
+            DatabaseAccessException exception = Assert.ThrowsExactly<DatabaseAccessException>(() => accessor.QueryMany<int>(commandText, CommandType.Text, parameters));
+            Assert.AreEqual(50123, exception.SqlErrorNumber);
+            Assert.IsInstanceOfType<SqlException>(exception.InnerException);
+            Assert.AreEqual("DECLARE @t SQL_VARIANT = NULL", exception.TSqlDebugStatement);
+        });
+
+        [TestMethod]
+        public Task QueryMany_WithParameterThatCannotBeFormatted_OriginalErrorIsPreserved_Issue_272() => ExecuteTest(accessor =>
+        {
+            ParametersVisitor parameters = accessor.Parameters()
+                                                   .SetFromTemplate(new { v = (object)new UnformattableValue() })
+                                                   .Build();
+            DatabaseAccessException exception = Assert.ThrowsExactly<DatabaseAccessException>(() => accessor.QueryMany<int>("SELECT @v", CommandType.Text, parameters));
+            Assert.IsInstanceOfType<ArgumentException>(exception.InnerException); // No mapping exists from object type UnformattableValue
+            Assert.AreEqual("-- <FAILED TO COLLECT: System.NotSupportedException: Not formattable>", exception.ParameterDump);
+            Assert.AreEqual("-- <FAILED TO COLLECT: System.NotSupportedException: Not formattable>", exception.TSqlDebugStatement);
+        });
+
+        [TestMethod]
         public Task QuerySingleAsync_WithMultipleRows_ThrowsException() => ExecuteTest(async accessor =>
         {
             const string commandText = "SELECT 1 UNION ALL SELECT 2";
@@ -569,5 +607,10 @@ namespace Dibix.Dapper.Tests
                     await file.Data.DisposeAsync().ConfigureAwait(false);
             }
         });
+
+        private sealed class UnformattableValue
+        {
+            public override string ToString() => throw new NotSupportedException("Not formattable");
+        }
     }
 }
