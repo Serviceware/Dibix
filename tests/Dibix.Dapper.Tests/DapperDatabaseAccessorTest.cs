@@ -101,6 +101,21 @@ namespace Dibix.Dapper.Tests
         });
 
         [TestMethod]
+        public Task ReadManyAsync_WithSqlError_ThrowsDatabaseAccessException() => ExecuteTest(async accessor =>
+        {
+            const string commandText = "SELECT 1; THROW 50123, N'Oops', 1";
+            using IMultipleResultReader reader = await accessor.QueryMultipleAsync(commandText, CommandType.Text, ParametersVisitor.Empty, default).ConfigureAwait(false);
+            DatabaseAccessException exception = await Assert.ThrowsExactlyAsync<DatabaseAccessException>(() => reader.ReadManyAsync<int>()).ConfigureAwait(false);
+            AssertEqual("""
+                        Oops
+                        CommandType: Text
+                        CommandText: <Inline>
+                        """, exception.Message, extension: "txt");
+            Assert.AreEqual(50123, exception.SqlErrorNumber);
+            Assert.IsInstanceOfType<SqlException>(exception.InnerException);
+        });
+
+        [TestMethod]
         public Task QuerySingleOrDefault_WithNoRows_ReturnsDefault() => ExecuteTest(accessor =>
         {
             const string commandText = "SELECT 1 WHERE 1 = 2";

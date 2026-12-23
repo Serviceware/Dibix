@@ -31,7 +31,7 @@ namespace Dibix
 
         IEnumerable<T> IMultipleResultReader.ReadMany<T>() => Invoke(ReadManyAndPostProcess<T>);
 
-        Task<IEnumerable<T>> IMultipleResultReader.ReadManyAsync<T>() => Invoke<Task<IEnumerable<T>>>(ReadManyAndPostProcessAsync<T>);
+        Task<IEnumerable<T>> IMultipleResultReader.ReadManyAsync<T>() => Invoke(ReadManyAndPostProcessAsync<T>);
 
         public IEnumerable<TReturn> ReadMany<TReturn>(Type[] types, string splitOn) where TReturn : new() => Invoke(types, splitOn, ReadManyAutoMultiMap<TReturn>);
 
@@ -127,7 +127,11 @@ namespace Dibix
             try { return await action().ConfigureAwait(false); }
             catch (DatabaseAccessException) { throw; }
             catch (AggregateException exception) when (exception.InnerException is DatabaseAccessException databaseAccessException) { throw databaseAccessException; }
-            catch (AggregateException exception) { throw DatabaseAccessException.Create(_commandType, _commandText, _parameters, exception.InnerException ?? exception, _dbProviderAdapter.TryGetSqlErrorNumber(exception), collectTSqlDebugStatement: _dbProviderAdapter.UsesTSql, _options.AddUdtParameterValueDumpToException); }
+            catch (AggregateException exception)
+            {
+                Exception innerException = exception.InnerException ?? exception;
+                throw DatabaseAccessException.Create(_commandType, _commandText, _parameters, innerException, _dbProviderAdapter.TryGetSqlErrorNumber(innerException), collectTSqlDebugStatement: _dbProviderAdapter.UsesTSql, _options.AddUdtParameterValueDumpToException);
+            }
             catch (Exception exception) { throw DatabaseAccessException.Create(_commandType, _commandText, _parameters, exception, _dbProviderAdapter.TryGetSqlErrorNumber(exception), collectTSqlDebugStatement: _dbProviderAdapter.UsesTSql, _options.AddUdtParameterValueDumpToException); }
         }
 
