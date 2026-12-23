@@ -131,6 +131,10 @@ namespace Dibix.Testing
         {
             Assembly assembly = TestImplementationResolver.ResolveTestAssembly(testContext);
             string assemblyName = assembly.GetName().Name!;
+#if NETFRAMEWORK
+            // The same assembly might be tested in parallel for .NET and .NET Framework
+            assemblyName = $"{assemblyName}.net48";
+#endif
             string directoryName = $"Run_{DateTime.Now:yyyy-MM-dd HH_mm_ss}";
             string path = Path.Combine(Path.GetTempPath(), "TestResults", directoryName, assemblyName);
             return path;
